@@ -329,6 +329,20 @@ describe("account-admin tools", () => {
     });
 });
 
+describe("fc_leave_project", () => {
+    test("accepts the deprecated membership_id alias", async () => {
+        api.reset();
+        await mcp.call("fc_leave_project", { membership_id: "p9" });
+        assert.ok(api.requests.some((r) => r.method === "DELETE" && r.path === "/project_memberships/p9"));
+    });
+
+    test("needs project_id", async () => {
+        const res = await mcp.callRaw("fc_leave_project", {});
+        assert.equal(res.isError, true);
+        assert.match(res.content[0].text, /project_id is required/);
+    });
+});
+
 test("unknown tool error points to tools/list", async () => {
     const res = await mcp.callRaw("fc_nope", {});
     assert.equal(res.isError, true);

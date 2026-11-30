@@ -53,8 +53,8 @@ export class ProjectsMethods {
         });
     }
 
-    async leaveProject({ membership_id }) {
-        return this.request("DELETE", `/project_memberships/${membership_id}`);
+    async leaveProject({ project_id, membership_id }) {
+        return this.request("DELETE", `/project_memberships/${project_id ?? membership_id}`);
     }
 
     async deleteProject({ project_id }) {

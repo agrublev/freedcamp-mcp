@@ -640,9 +640,9 @@ export const COVERAGE = [
     },
     {
         tool: "fc_leave_project",
-        args: { membership_id: "mem1" },
+        args: { project_id: "p1" },
         method: "DELETE",
-        path: "/project_memberships/mem1"
+        path: "/project_memberships/p1"
     },
     {
         tool: "fc_delete_project",

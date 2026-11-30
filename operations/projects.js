@@ -55,11 +55,16 @@ export const EditProjectSchema = z.object({
     cs_tpl_id: Opt(z.string()).describe("Custom-field template ID to apply to the project.")
 });
 
-export const LeaveProjectSchema = z.object({
-    membership_id: z
-        .string()
-        .describe("ID of your project membership to leave (not the project ID).")
-});
+// The API path is DELETE /project_memberships/{project_id}. `membership_id` is
+// the old (misnamed) argument, still accepted so existing callers keep working.
+export const LeaveProjectSchema = z
+    .object({
+        project_id: Opt(z.string()).describe("ID of the project to leave."),
+        membership_id: Opt(z.string()).describe("Deprecated alias for project_id.")
+    })
+    .refine((a) => a.project_id || a.membership_id, {
+        message: "project_id is required"
+    });
 
 export const DeleteProjectSchema = z.object({
     project_id: z.string().describe("ID of the project to permanently delete.")
