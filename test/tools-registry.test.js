@@ -297,3 +297,40 @@ describe("registry quality", () => {
         }
     });
 });
+
+describe("account-admin tools", () => {
+    const RESTRICTED = [
+        "fc_register_user",
+        "fc_delete_account",
+        "fc_request_password_reset",
+        "fc_apply_password_reset",
+        "fc_fetch_wipe_current"
+    ];
+
+    test("hidden by default and refused with an actionable message", async () => {
+        const locked = await startMcp({ apiBaseUrl: api.url, accountTools: false });
+        try {
+            const names = (await locked.listTools()).tools.map((t) => t.name);
+            for (const name of RESTRICTED) assert.ok(!names.includes(name), `${name} hidden`);
+            assert.ok(names.includes("fc_fetch_tasks"));
+            api.reset();
+            const res = await locked.callRaw("fc_delete_account", { password: "x", confirm: 1 });
+            assert.equal(res.isError, true);
+            assert.match(res.content[0].text, /FREEDCAMP_ENABLE_ACCOUNT_TOOLS=1/);
+            assert.equal(api.requests.length, 0, "no API call for a disabled tool");
+        } finally {
+            await locked.close();
+        }
+    });
+
+    test("listed when enabled", () => {
+        const names = toolList.map((t) => t.name);
+        for (const name of RESTRICTED) assert.ok(names.includes(name), `${name} listed`);
+    });
+});
+
+test("unknown tool error points to tools/list", async () => {
+    const res = await mcp.callRaw("fc_nope", {});
+    assert.equal(res.isError, true);
+    assert.match(res.content[0].text, /Unknown tool: fc_nope.*tools\/list/);
+});

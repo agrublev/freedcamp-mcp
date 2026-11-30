@@ -15,7 +15,8 @@
     "http.js",
     "oauth.js",
     "common/",
-    "operations/"
+    "operations/",
+    "tools/"
   ],
   "engines": {
     "node": ">=18"

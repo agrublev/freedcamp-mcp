@@ -28,7 +28,7 @@ test("server boots over stdio, lists its tools, and serves a session-only call",
     try {
         await client.connect(transport);
         const tools = await client.listTools();
-        assert.equal(tools.tools.length >= 100, true, `expected the full registry, got ${tools.tools.length}`);
+        assert.equal(tools.tools.length >= 95, true, `expected the full registry, got ${tools.tools.length}`);
 
         // Session-only helper: works with an empty session (no API call needed).
         const result = await client.callTool({ name: "fc_get_groups_projects", arguments: {} });

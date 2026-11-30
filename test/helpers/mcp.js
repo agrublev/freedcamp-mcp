@@ -14,12 +14,13 @@ export async function startMcp({
     apiBaseUrl,
     apiKey = "test-key",
     apiSecret = "test-secret",
-    initialize = true
+    initialize = true,
+    accountTools = true
 } = {}) {
     const fc = new FreedcampHandler(apiKey, apiSecret, apiBaseUrl, { sessionFilePath: null });
     if (initialize) await fc.initialize();
 
-    const server = buildServer(fc);
+    const server = buildServer(fc, { accountTools });
     const client = new Client({ name: "test-client", version: "1.0.0" }, { capabilities: {} });
 
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
