@@ -108,6 +108,8 @@ requests.
 | `MCP_PUBLIC_URL` | `http://<host>:<port>` | Public base URL advertised in OAuth metadata — set to your external HTTPS URL in production |
 | `OAUTH_TOKEN_SECRET` | random per boot | Secret used to encrypt bearer tokens. Set a stable random value so tokens survive restarts |
 | `FREEDCAMP_API_KEY` / `FREEDCAMP_API_SECRET` | — | Only required in `stdio` mode; ignored in `http` mode (each user supplies their own) |
+| `FREEDCAMP_ENABLE_ACCOUNT_TOOLS` | off | Set to `1` to expose account-admin tools (marked † below). Applies to both modes |
+| `FREEDCAMP_MCP_CHARACTER_LIMIT` | `25000` | Max characters of JSON in a tool's text result; longer results are cut with a note (structured content stays complete) |
 
 > **Note:** Freedcamp's API does not natively issue OAuth tokens, so this
 > server acts as the OAuth authorization server: bearer tokens embed the
@@ -129,7 +131,7 @@ All tools are prefixed with `fc_`.
 | `fc_fetch_recent_project_ids` | Get recently accessed project IDs |
 | `fc_add_project` | Create a project (`project_name`, optional: `project_description`, `project_color`, `group_id`) |
 | `fc_edit_project` | Edit a project (`project_id`, optional: `project_name`, `project_color`, `group_id`) |
-| `fc_leave_project` | Leave a project (`membership_id`) |
+| `fc_leave_project` | Leave a project (`project_id`) |
 | `fc_delete_project` | Delete a project (`project_id`) |
 | `fc_add_favorite_project` | Add project to favorites (`project_id`) |
 | `fc_delete_favorite_project` | Remove project from favorites (`project_id`) |
@@ -253,17 +255,19 @@ All tools are prefixed with `fc_`.
 
 ### Users & Account
 
+† Hidden unless `FREEDCAMP_ENABLE_ACCOUNT_TOOLS=1`.
+
 | Tool | Description |
 |------|-------------|
 | `fc_fetch_users` | List all users |
 | `fc_fetch_current_user` | Get the authenticated user |
 | `fc_fetch_user` | Get a user by ID (`user_id`) |
 | `fc_update_current_user` | Update profile (`first_name`, `last_name`, `email`, `timezone`, `password`) |
-| `fc_register_user` | Register a new user (`email`, `password`, `first_name`, `last_name`) |
+| `fc_register_user` † | Register a new user (`email`, `password`, `first_name`, `last_name`) |
 | `fc_delete_avatar` | Delete current user avatar |
-| `fc_delete_account` | Delete the account (`password`) |
-| `fc_request_password_reset` | Request password reset email (`email`) |
-| `fc_apply_password_reset` | Apply password reset (`reset_key`, `password`) |
+| `fc_delete_account` † | Delete the account (`password`) |
+| `fc_request_password_reset` † | Request password reset email (`email`) |
+| `fc_apply_password_reset` † | Apply password reset (`reset_key`, `password`) |
 | `fc_validate_email` | Validate an email address (`email`) |
 
 ### Groups & Notifications

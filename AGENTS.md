@@ -34,13 +34,19 @@ authorizes with their own Freedcamp API key/secret via OAuth.
 ## Architecture
 
 ```
-index.js                 # MCP server entry — tool registry + CallTool switch,
-                         # buildServer(fc) factory, transport selection
+index.js                 # MCP server entry — buildServer(fc, { accountTools }) factory,
+                         # generic CallTool dispatch, transport selection
+tools/
+  index.js               # ALL_TOOLS, selectTools(), annotations/titles, JSON Schema conversion
+  work.js                # tool defs: tasks, lists, comments, events, discussions, issues, milestones
+  projects.js            # tool defs: time, wikis, projects, CRM
+  account.js             # tool defs: users, notifications, files, misc, name-based helpers
 http.js                  # Streamable HTTP transport + OAuth router (MCP_TRANSPORT=http)
 oauth.js                 # FreedcampOAuthProvider — OAuthServerProvider whose /authorize
                          # page collects + verifies Freedcamp API key/secret
 operations/
-  fc-handler.js          # FreedcampHandler class — all API calls, auth, session mgmt
+  fc-handler.js          # FreedcampHandler core — auth, axios client, request(), session mgmt
+  handler/*.js           # API methods per domain, mixed into FreedcampHandler.prototype
   schemas.js             # Shared Zod helpers (Opt, PaginationSchema)
   constants.js           # App IDs, status/priority enums, filter mappings
   tasks.js               # Zod schemas for task tools
@@ -103,8 +109,10 @@ scripts/
 ## Development Constraints
 
 - Keep it JS-only. No TypeScript, no transpilation step.
-- All API access goes through `FreedcampHandler` — tools in `index.js` never call axios directly.
-- Adding a new tool: add Zod schema in `operations/<entity>.js`, add tool entry in the `tools` array in `index.js`, add case in the switch, add handler method in `fc-handler.js`.
+- All API access goes through `FreedcampHandler` — tool handlers never call axios directly.
+- Adding a new tool: add Zod schema in `operations/<entity>.js`, add a `{ name, description, schema, handler }` entry in the matching `tools/*.js` file, add the API method in `operations/handler/<entity>.js`, and add a row to `test/tools-coverage.data.js`. Descriptions should say when to use the tool and which tool provides the IDs it needs.
+- Account-admin tools (`restricted: true`) are hidden unless `FREEDCAMP_ENABLE_ACCOUNT_TOOLS=1`.
+- `ok()` (`common/tool-result.js`) caps text output at `FREEDCAMP_MCP_CHARACTER_LIMIT` (25000) and appends a next-page hint when `meta.has_more` is true.
 - Version lives in two places: `package.json` and `common/version.js` — always use `scripts/release.js` to bump both.
 - The `session.json` file at repo root is runtime state (auth token cache), not source. Don't commit it.
 
