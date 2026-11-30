@@ -62,3 +62,23 @@ test("getGroupsAndProjects returns a { groups } object, not a top-level array", 
     GroupsProjectsOutputSchema.parse(result);
     CallToolResultSchema.parse(ok(result));
 });
+
+test("ok() truncates oversized text but keeps structuredContent whole", async () => {
+    const { CHARACTER_LIMIT } = await import("../common/tool-result.js");
+    const data = { items: [{ body: "x".repeat(CHARACTER_LIMIT + 500) }] };
+    const result = ok(data);
+    assert.ok(result.content[0].text.length < CHARACTER_LIMIT + 300);
+    assert.match(result.content[0].text, /\[Truncated: response is \d+ characters/);
+    assert.equal(result.structuredContent, data);
+});
+
+test("ok() adds a next-page hint when meta.has_more is true", () => {
+    const data = { data: { tasks: [{ id: 1 }, { id: 2 }], meta: { has_more: true, total_count: 9 } } };
+    const text = ok(data, { offset: 4 }).content[0].text;
+    assert.match(text, /2 returned of 9\. Call again with offset=6/);
+});
+
+test("ok() adds no hint when has_more is false or absent", () => {
+    assert.doesNotMatch(ok({ data: { tasks: [], meta: { has_more: false } } }).content[0].text, /More results/);
+    assert.doesNotMatch(ok({ id: 1 }).content[0].text, /More results/);
+});
