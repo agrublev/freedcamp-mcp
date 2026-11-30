@@ -1,8 +1,25 @@
 import { TimeActionNoopError } from "./errors.js";
 
 export class TimesMethods {
-    async fetchTimes({ project_id, limit = 200, offset = 0 } = {}) {
-        return this.request("GET", "/times", { params: { project_id, limit, offset } });
+    async fetchTimes({
+        project_id,
+        limit = 200,
+        offset = 0,
+        assigned_to_id,
+        date_from,
+        date_to,
+        order_date = "desc"
+    } = {}) {
+        const params = {
+            project_id,
+            limit,
+            offset,
+            assigned_to_id,
+            "date[from]": date_from,
+            "date[to]": date_to,
+            "order[date]": order_date
+        };
+        return this.request("GET", "/times", { params });
     }
 
     async fetchTime({ time_id }) {

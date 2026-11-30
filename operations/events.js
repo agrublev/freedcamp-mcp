@@ -1,10 +1,14 @@
 import { z } from "zod";
-import { Opt } from "./schemas.js";
+import { Opt, PaginationSchema } from "./schemas.js";
 
-export const FetchEventsSchema = z.object({
+export const FetchEventsSchema = PaginationSchema.extend({
     project_id: Opt(z.string()).describe(
         "Restrict results to this project ID. Omit to fetch events across all accessible projects."
-    )
+    ),
+    from_date: Opt(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")).describe(
+        "Only events on or after this day (YYYY-MM-DD, UTC). Without a range the API returns only events near today."
+    ),
+    to_date: Opt(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")).describe("Only events on or before this day (YYYY-MM-DD, UTC).")
 });
 
 export const FetchEventSchema = z.object({

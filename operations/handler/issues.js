@@ -1,6 +1,29 @@
 export class IssuesMethods {
-    async fetchIssues({ project_id, limit = 200, offset = 0 } = {}) {
-        return this.request("GET", "/issues", { params: { project_id, limit, offset } });
+    async fetchIssues({
+        project_id,
+        limit = 200,
+        offset = 0,
+        status,
+        priority,
+        type,
+        assigned_to_id,
+        due_date_from,
+        due_date_to,
+        order_due_date
+    } = {}) {
+        const params = {
+            project_id,
+            limit,
+            offset,
+            status,
+            priority,
+            type,
+            assigned_to_id,
+            "due_date[from]": due_date_from,
+            "due_date[to]": due_date_to,
+            "order[due_date]": order_due_date
+        };
+        return this.request("GET", "/issues", { params });
     }
 
     async fetchIssue({ issue_id }) {

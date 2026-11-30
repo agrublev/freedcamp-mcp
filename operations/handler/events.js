@@ -1,6 +1,16 @@
 export class EventsMethods {
-    async fetchEvents({ project_id = null } = {}) {
-        return this.request("GET", "/events", { params: { project_id } });
+    async fetchEvents({ project_id = null, limit, offset, from_date, to_date } = {}) {
+        // YYYY-MM-DD (UTC) → epoch seconds; to_date covers the whole day.
+        const toTs = (day, endOfDay) =>
+            day ? Math.floor(Date.parse(`${day}T00:00:00Z`) / 1000) + (endOfDay ? 86399 : 0) : undefined;
+        const params = {
+            project_id,
+            limit,
+            offset,
+            from_ts: toTs(from_date, false),
+            to_ts: toTs(to_date, true)
+        };
+        return this.request("GET", "/events", { params });
     }
 
     async fetchEvent({ event_id }) {

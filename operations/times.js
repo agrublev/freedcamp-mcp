@@ -2,7 +2,15 @@ import { z } from "zod";
 import { Opt, PaginationSchema } from "./schemas.js";
 
 export const FetchTimesSchema = PaginationSchema.extend({
-    project_id: z.string().describe("ID of the project whose time entries to fetch.")
+    project_id: z.string().describe("ID of the project whose time entries to fetch."),
+    assigned_to_id: Opt(z.array(z.string())).describe(
+        "Only entries logged for these user IDs (from fc_fetch_users)."
+    ),
+    date_from: Opt(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")).describe("Only entries dated on or after this day (YYYY-MM-DD)."),
+    date_to: Opt(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")).describe("Only entries dated on or before this day (YYYY-MM-DD)."),
+    order_date: Opt(z.enum(["asc", "desc"])).describe(
+        "Sort by entry date. Default 'desc' (newest first)."
+    )
 });
 
 export const FetchTimeSchema = z.object({
