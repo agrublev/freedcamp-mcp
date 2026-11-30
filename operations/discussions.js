@@ -2,7 +2,10 @@ import { z } from "zod";
 import { Opt, PaginationSchema } from "./schemas.js";
 
 export const FetchDiscussionsSchema = PaginationSchema.extend({
-    project_id: z.string().describe("ID of the project whose discussions to fetch.")
+    project_id: z.string().describe("ID of the project whose discussions to fetch."),
+    include_content: Opt(z.boolean()).describe(
+        "Return each discussion's full HTML body. Default false: a 300-character plain-text excerpt instead."
+    )
 });
 
 export const FetchDiscussionSchema = z.object({

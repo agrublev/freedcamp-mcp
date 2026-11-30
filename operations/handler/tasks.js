@@ -1,7 +1,70 @@
 import { filterMap, statuses } from "../constants.js";
 
+/**
+ * Keep only the newest `limit` comments (the API returns them all inline,
+ * which can be hundreds). Adds comments_total / comments_omitted.
+ */
+// Oldest → newest; API order is not documented, so sort by created_ts.
+function byCreated(comments) {
+    return [...comments].sort((x, y) => Number(x.created_ts ?? 0) - Number(y.created_ts ?? 0));
+}
+
+function limitComments(task, limit) {
+    if (!task || !Array.isArray(task.comments)) return task;
+    const total = task.comments.length;
+    if (total <= limit) return task;
+    return {
+        ...task,
+        comments: limit > 0 ? byCreated(task.comments).slice(-limit) : [],
+        comments_total: total,
+        comments_omitted: total - limit
+    };
+}
+
 export class TasksMethods {
-    async fetchTask({ task_id = null }) {
+    async fetchTask({ task_id = null, comments_limit = 20 }) {
+        const task = await this._fetchTaskRaw(task_id);
+        return limitComments(task, comments_limit);
+    }
+
+    /**
+     * Child tasks of a task. The API has no parent filter, so page through the
+     * parent's project (bounded by max_scan) and match h_parent_id.
+     */
+    async fetchSubtasks({ task_id, max_scan = 2000 }) {
+        const parent = await this._fetchTaskRaw(task_id);
+        const project_id = parent?.project_id;
+        if (!project_id) throw new Error(`Task ${task_id} has no project_id; cannot look up subtasks.`);
+        const subtasks = [];
+        let offset = 0;
+        let complete = false;
+        while (offset < max_scan) {
+            const page = await this.fetchTasks({ project_id, limit: 200, offset });
+            const tasks = page.tasks || [];
+            for (const t of tasks) {
+                if (String(t.h_parent_id) === String(task_id)) {
+                    subtasks.push({
+                        id: t.id,
+                        title: t.title,
+                        status: t.status,
+                        status_title: t.status_title,
+                        assigned_to_id: t.assigned_to_id,
+                        due_date: t.due_date,
+                        completed_ts: t.completed_ts,
+                        url: t.url
+                    });
+                }
+            }
+            offset += tasks.length;
+            if (!page.meta?.has_more || tasks.length === 0) {
+                complete = true;
+                break;
+            }
+        }
+        return { parent_id: String(task_id), project_id, subtasks, scanned: offset, complete };
+    }
+
+    async _fetchTaskRaw(task_id) {
         let res;
         try {
             res = await this.client.get(`/tasks/${task_id}`);

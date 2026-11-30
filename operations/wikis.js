@@ -3,7 +3,10 @@ import { Opt, PaginationSchema } from "./schemas.js";
 
 export const FetchWikisSchema = PaginationSchema.extend({
     project_id: z.string().describe("ID of the project whose wiki pages to fetch."),
-    order_title: Opt(z.string()).describe("Sort order by title: 'asc' or 'desc' (default 'asc').")
+    order_title: Opt(z.string()).describe("Sort order by title: 'asc' or 'desc' (default 'asc')."),
+    include_content: Opt(z.boolean()).describe(
+        "Return each page's full HTML. Default false: a 300-character plain-text excerpt instead."
+    )
 });
 
 export const FetchWikiSchema = z.object({

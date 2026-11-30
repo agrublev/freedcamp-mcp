@@ -3,6 +3,7 @@ import * as times from "../operations/times.js";
 import * as wikis from "../operations/wikis.js";
 import * as projects from "../operations/projects.js";
 import * as crm from "../operations/crm.js";
+import { withExcerpts } from "../common/slim.js";
 
 const PROJECT_HINT = "project_id comes from fc_get_groups_projects.";
 const GROUP_HINT = "group_id comes from fc_get_groups_projects.";
@@ -13,7 +14,11 @@ export const projectTools = [
     // ── Time tracking ──
     {
         name: "fc_fetch_times",
-        description: "List time entries in a project. " + PROJECT_HINT,
+        description:
+            "List time entries in a project, newest first, optionally filtered by user " +
+            "(assigned_to_id) and date range (date_from/date_to). Paginated with limit/offset " +
+            "(meta.next_offset). " +
+            PROJECT_HINT,
         schema: times.FetchTimesSchema,
         handler: (fc, a) => fc.fetchTimes(a)
     },
@@ -57,9 +62,15 @@ export const projectTools = [
     // ── Wikis ──
     {
         name: "fc_fetch_wikis",
-        description: "List wiki pages in a project. " + PROJECT_HINT,
+        description:
+            "List wiki pages in a project. Returns a short excerpt per page unless include_content " +
+            "is true; use fc_fetch_wiki for one page's full HTML. " +
+            PROJECT_HINT,
         schema: wikis.FetchWikisSchema,
-        handler: (fc, a) => fc.fetchWikis(a)
+        handler: async (fc, { include_content, ...a }) => {
+            const res = await fc.fetchWikis(a);
+            return include_content ? res : withExcerpts(res, "wikis");
+        }
     },
     {
         name: "fc_fetch_wiki",

@@ -28,6 +28,70 @@ export const COVERAGE = [
         }
     },
     {
+        tool: "fc_fetch_task",
+        args: { task_id: "42", comments_limit: 2 },
+        path: "/tasks/42",
+        respond: {
+            data: {
+                tasks: [{
+                    id: "42", title: "T", project_id: "77",
+                    comments: [
+                        { id: "c3", created_ts: 3 }, { id: "c1", created_ts: 1 }, { id: "c2", created_ts: 2 }
+                    ]
+                }]
+            },
+            msg: "OK"
+        },
+        check: (result) => {
+            const t = result.structuredContent;
+            if (t.comments.map((c) => c.id).join() !== "c2,c3") throw new Error("expected newest 2 comments");
+            if (t.comments_total !== 3 || t.comments_omitted !== 1) throw new Error("expected counts");
+        }
+    },
+    {
+        tool: "fc_fetch_subtasks",
+        args: { task_id: "42" },
+        path: "/tasks",
+        requestCount: 2,
+        respond: {
+            data: {
+                tasks: [
+                    { id: "42", title: "Parent", project_id: "77", h_parent_id: null },
+                    { id: "43", title: "Child", project_id: "77", h_parent_id: "42" },
+                    { id: "44", title: "Other", project_id: "77", h_parent_id: "9" }
+                ],
+                meta: { has_more: false }
+            },
+            msg: "OK"
+        },
+        check: (result) => {
+            const sc = result.structuredContent;
+            if (sc.subtasks.map((t) => t.id).join() !== "43" || sc.complete !== true) throw new Error("expected child 43");
+        }
+    },
+    {
+        tool: "fc_search_items",
+        args: { project_id: "77", query: "Login BUG", apps: ["issues", "wikis"] },
+        path: "/issues",
+        query: { project_id: "77", limit: "200", offset: "0" },
+        requestCount: 2,
+        respond: {
+            data: {
+                issues: [
+                    { id: "i1", title: "Login fails", description: "<p>bug on submit</p>" },
+                    { id: "i2", title: "Other", description: "login only" }
+                ],
+                wikis: [{ id: "w1", title: "Bug list", description: "login notes" }],
+                meta: { has_more: false }
+            },
+            msg: "OK"
+        },
+        check: (result) => {
+            const ids = result.structuredContent.hits.map((h) => `${h.app}:${h.id}`).join();
+            if (ids !== "issues:i1,wikis:w1") throw new Error(`unexpected hits ${ids}`);
+        }
+    },
+    {
         tool: "fc_fetch_tasks",
         args: { limit: 50, offset: 10, project_id: "77" },
         path: "/tasks",
@@ -235,6 +299,13 @@ export const COVERAGE = [
         query: { project_id: "77" }
     },
     {
+        tool: "fc_fetch_events",
+        args: { project_id: "77", from_date: "2026-01-01", to_date: "2026-01-31" },
+        path: "/events",
+        // 2026-01-01T00:00:00Z and 2026-01-31T23:59:59Z
+        query: { project_id: "77", from_ts: "1767225600", to_ts: "1769903999" }
+    },
+    {
         tool: "fc_fetch_event",
         args: { event_id: "e1" },
         path: "/events/e1"
@@ -286,7 +357,22 @@ export const COVERAGE = [
         tool: "fc_fetch_discussions",
         args: { project_id: "77" },
         path: "/discussions",
-        query: { project_id: "77", limit: "200", offset: "0" }
+        query: { project_id: "77", limit: "200", offset: "0" },
+        respond: { data: { discussions: [{ id: "d1", title: "T", description: "<p>Hello <b>world</b></p>" }] }, msg: "OK" },
+        check: (result) => {
+            const d = result.structuredContent.data.discussions[0];
+            if (d.description !== undefined || d.excerpt !== "Hello world") throw new Error("expected excerpt");
+        }
+    },
+    {
+        tool: "fc_fetch_discussions",
+        args: { project_id: "77", include_content: true },
+        path: "/discussions",
+        query: { project_id: "77", limit: "200", offset: "0" },
+        respond: { data: { discussions: [{ id: "d1", title: "T", description: "<p>x</p>" }] }, msg: "OK" },
+        check: (result) => {
+            if (result.structuredContent.data.discussions[0].description !== "<p>x</p>") throw new Error("expected full body");
+        }
     },
     {
         tool: "fc_fetch_discussion",
@@ -320,6 +406,28 @@ export const COVERAGE = [
         args: { project_id: "77" },
         path: "/issues",
         query: { project_id: "77", limit: "200", offset: "0" }
+    },
+    {
+        tool: "fc_fetch_issues",
+        args: {
+            project_id: "77",
+            status: [0, 2],
+            priority: [3],
+            assigned_to_id: ["111"],
+            due_date_from: "2026-01-01",
+            order_due_date: "asc"
+        },
+        path: "/issues",
+        query: {
+            project_id: "77",
+            limit: "200",
+            offset: "0",
+            "status[]": ["0", "2"],
+            "priority[]": "3",
+            "assigned_to_id[]": "111",
+            "due_date[from]": "2026-01-01",
+            "order[due_date]": "asc"
+        }
     },
     {
         tool: "fc_fetch_issue",
@@ -423,7 +531,27 @@ export const COVERAGE = [
         tool: "fc_fetch_times",
         args: { project_id: "77" },
         path: "/times",
-        query: { project_id: "77", limit: "200", offset: "0" }
+        query: { project_id: "77", limit: "200", offset: "0", "order[date]": "desc" }
+    },
+    {
+        tool: "fc_fetch_times",
+        args: {
+            project_id: "77",
+            assigned_to_id: ["111", "222"],
+            date_from: "2026-01-01",
+            date_to: "2026-01-31",
+            order_date: "asc"
+        },
+        path: "/times",
+        query: {
+            project_id: "77",
+            limit: "200",
+            offset: "0",
+            "assigned_to_id[]": ["111", "222"],
+            "date[from]": "2026-01-01",
+            "date[to]": "2026-01-31",
+            "order[date]": "asc"
+        }
     },
     {
         tool: "fc_fetch_time",
@@ -509,7 +637,14 @@ export const COVERAGE = [
         tool: "fc_fetch_wikis",
         args: { project_id: "77" },
         path: "/wikis",
-        query: { project_id: "77", limit: "200", offset: "0", "order[title]": "asc" }
+        query: { project_id: "77", limit: "200", offset: "0", "order[title]": "asc" },
+        respond: { data: { wikis: [{ id: "w1", title: "W", description: "<h1>Doc</h1>" + "y".repeat(400) }] }, msg: "OK" },
+        check: (result) => {
+            const w = result.structuredContent.data.wikis[0];
+            if (w.description !== undefined || !w.excerpt.startsWith("Doc y") || w.excerpt.length > 301) {
+                throw new Error("expected 300-char excerpt");
+            }
+        }
     },
     {
         tool: "fc_fetch_wikis",

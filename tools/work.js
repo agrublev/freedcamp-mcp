@@ -6,6 +6,8 @@ import * as events from "../operations/events.js";
 import * as discussions from "../operations/discussions.js";
 import * as issues from "../operations/issues.js";
 import * as milestones from "../operations/milestones.js";
+import * as search from "../operations/search.js";
+import { withExcerpts } from "../common/slim.js";
 
 // Tool entries: { name, description, schema, handler(fc, args), title?, outputSchema? }.
 // `args` passed to handler is already parsed by `schema`.
@@ -18,8 +20,9 @@ export const workTools = [
     {
         name: "fc_fetch_task",
         description:
-            "Get one task by ID, with description, assignees, dates, custom fields and comments. " +
-            "Task IDs come from fc_fetch_tasks.",
+            "Get one task by ID, with description, assignees, dates, custom fields and its newest " +
+            "comments (comments_limit, default 20). Task IDs come from fc_fetch_tasks or " +
+            "fc_search_items. For child tasks use fc_fetch_subtasks.",
         schema: tasks.FetchTaskSchema,
         outputSchema: TaskSchema,
         handler: (fc, a) => fc.fetchTask(a)
@@ -33,6 +36,26 @@ export const workTools = [
         schema: tasks.FetchTasksSchema,
         outputSchema: TaskListResponseSchema,
         handler: (fc, a) => fc.fetchTasks(a)
+    },
+    {
+        name: "fc_fetch_subtasks",
+        description:
+            "List the direct subtasks of a task (id, title, status, assignee, due date). Scans the " +
+            "parent's project because the API has no parent filter; `complete` says whether the scan " +
+            "covered every task.",
+        schema: tasks.FetchSubtasksSchema,
+        handler: (fc, a) => fc.fetchSubtasks(a)
+    },
+    {
+        name: "fc_search_items",
+        description:
+            "Find tasks, issues, discussions, wikis or milestones in a project by words in their " +
+            "title or description. Returns short hits (app, id, title, excerpt); fetch the full item " +
+            "with the matching fc_fetch_* tool. Freedcamp has no search API, so this scans lists " +
+            "(bounded by max_scan) — narrow with `apps` for speed. " +
+            PROJECT_HINT,
+        schema: search.SearchItemsSchema,
+        handler: (fc, a) => fc.searchItems(a)
     },
     {
         name: "fc_add_task",
@@ -124,8 +147,9 @@ export const workTools = [
     {
         name: "fc_fetch_events",
         description:
-            "List calendar events of a project. For events plus dated tasks/milestones together, " +
-            "use fc_fetch_calendar_items. " +
+            "List calendar events, optionally for one project and a date range (from_date/to_date). " +
+            "Without a range the API returns only events near today. For events plus dated " +
+            "tasks/milestones together, use fc_fetch_calendar_items. " +
             PROJECT_HINT,
         schema: events.FetchEventsSchema,
         handler: (fc, a) => fc.fetchEvents(a)
@@ -161,9 +185,15 @@ export const workTools = [
     // ── Discussions ──
     {
         name: "fc_fetch_discussions",
-        description: "List discussions (message threads) in a project. " + PROJECT_HINT,
+        description:
+            "List discussions (message threads) in a project. Returns a short excerpt per " +
+            "discussion unless include_content is true; use fc_fetch_discussion for the full thread. " +
+            PROJECT_HINT,
         schema: discussions.FetchDiscussionsSchema,
-        handler: (fc, a) => fc.fetchDiscussions(a)
+        handler: async (fc, { include_content, ...a }) => {
+            const res = await fc.fetchDiscussions(a);
+            return include_content ? res : withExcerpts(res, "discussions");
+        }
     },
     {
         name: "fc_fetch_discussion",
@@ -196,7 +226,11 @@ export const workTools = [
     // ── Issues ──
     {
         name: "fc_fetch_issues",
-        description: "List issues (Issue Tracker app, app_id 13) in a project. " + PROJECT_HINT,
+        description:
+            "List issues (Issue Tracker app) in a project, optionally filtered by status, priority, " +
+            "type, assignee and due-date range. Paginated with limit/offset (meta.next_offset). To find " +
+            "issues by words use fc_search_items. " +
+            PROJECT_HINT,
         schema: issues.FetchIssuesSchema,
         handler: (fc, a) => fc.fetchIssues(a)
     },

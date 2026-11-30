@@ -2,7 +2,17 @@ import { z } from "zod";
 import { Opt, PaginationSchema, CustomFieldValueInput } from "./schemas.js";
 
 export const FetchTaskSchema = z.object({
-    task_id: z.string().describe("ID of the Freedcamp task to fetch.")
+    task_id: z.string().describe("ID of the Freedcamp task to fetch."),
+    comments_limit: Opt(z.number().int().min(0)).describe(
+        "Return only the newest N comments (default 20; 0 = none). comments_total and comments_omitted tell you how many exist."
+    )
+});
+
+export const FetchSubtasksSchema = z.object({
+    task_id: z.string().describe("ID of the parent task."),
+    max_scan: Opt(z.number().int().min(200).max(5000)).describe(
+        "Max project tasks to scan for children (default 2000). The API has no parent filter, so this tool pages through the project."
+    )
 });
 
 const ARRAY_FILTERS = ["status", "assigned_to_id"];

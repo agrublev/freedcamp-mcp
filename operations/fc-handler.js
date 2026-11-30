@@ -22,6 +22,7 @@ import { ProjectsMethods } from "./handler/projects.js";
 import { UsersMethods } from "./handler/users.js";
 import { FilesMethods } from "./handler/files.js";
 import { MiscMethods } from "./handler/misc.js";
+import { SearchMethods } from "./handler/search.js";
 
 export { TimeActionNoopError };
 
@@ -281,7 +282,8 @@ mixin(
     ProjectsMethods,
     UsersMethods,
     FilesMethods,
-    MiscMethods
+    MiscMethods,
+    SearchMethods
 );
 
 if (import.meta.url === `file://${process.argv[1]}`) {
