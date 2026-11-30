@@ -141,7 +141,9 @@ All tools are prefixed with `fc_`.
 
 | Tool | Description |
 |------|-------------|
-| `fc_fetch_task` | Get a task by ID (`task_id`) |
+| `fc_fetch_task` | Get a task by ID (`task_id`, optional: `comments_limit`, default 20 newest) |
+| `fc_fetch_subtasks` | List a task's direct subtasks (`task_id`, optional: `max_scan`) |
+| `fc_search_items` | Find tasks/issues/discussions/wikis/milestones in a project by words (`project_id`, `query`, optional: `apps`, `max_scan`, `max_results`) |
 | `fc_fetch_tasks` | List tasks (`project_id`, optional: `limit`, `offset`, `filters`) |
 | `fc_add_task` | Create a task (`title`, `project_id`, optional: `description`, `task_group_id`, `priority`, `assigned_to_id`, `due_date`, `status`, `h_parent_id` to create a subtask) |
 | `fc_update_task` | Update a task (`task_id`, optional: `title`, `description`, `status`, `priority`, `assigned_to_id`, `due_date`, `h_parent_id`) |
@@ -174,7 +176,7 @@ All tools are prefixed with `fc_`.
 
 | Tool | Description |
 |------|-------------|
-| `fc_fetch_events` | List events (optional: `project_id`) |
+| `fc_fetch_events` | List events (optional: `project_id`, `from_date`, `to_date`, `limit`, `offset`) |
 | `fc_fetch_event` | Get an event (`event_id`) |
 | `fc_add_event` | Create an event (`project_id`, `title`, `start_date`, optional: `description`, `f_all_day`, `end_date`, `r_rule`, `mixed_users`) |
 | `fc_edit_event` | Edit an event (`event_id`, optional fields) |
@@ -185,7 +187,7 @@ All tools are prefixed with `fc_`.
 
 | Tool | Description |
 |------|-------------|
-| `fc_fetch_discussions` | List discussions (`project_id`, optional: `limit`, `offset`) |
+| `fc_fetch_discussions` | List discussions with excerpts (`project_id`, optional: `limit`, `offset`, `include_content`) |
 | `fc_fetch_discussion` | Get a discussion (`discussion_id`) |
 | `fc_add_discussion` | Create a discussion (`title`, `project_id`, optional: `description`, `list_id`, `f_sticky`, `f_private`) |
 | `fc_edit_discussion` | Edit a discussion (`discussion_id`, optional fields) |
@@ -195,7 +197,7 @@ All tools are prefixed with `fc_`.
 
 | Tool | Description |
 |------|-------------|
-| `fc_fetch_issues` | List issues (`project_id`, optional: `limit`, `offset`) |
+| `fc_fetch_issues` | List issues (`project_id`, optional: `status`, `priority`, `type`, `assigned_to_id`, `due_date_from`, `due_date_to`, `order_due_date`, `limit`, `offset`) |
 | `fc_fetch_issue` | Get an issue (`issue_id`) |
 | `fc_add_issue` | Create an issue (`title`, `project_id`, optional: `description`, `priority`, `status`, `type`, `assigned_to_id`, `due_date`) |
 | `fc_edit_issue` | Edit an issue (`issue_id`, optional fields) |
@@ -215,7 +217,7 @@ All tools are prefixed with `fc_`.
 
 | Tool | Description |
 |------|-------------|
-| `fc_fetch_times` | List time entries (`project_id`, optional: `limit`, `offset`) |
+| `fc_fetch_times` | List time entries, newest first (`project_id`, optional: `assigned_to_id`, `date_from`, `date_to`, `order_date`, `limit`, `offset`) |
 | `fc_fetch_time` | Get a time entry (`time_id`) |
 | `fc_add_time` | Log time (`project_id`, `date`, `minutes_count`, optional: `description`, `assigned_to_id` (defaults to the authenticated user; fails if it cannot be determined), `f_started` (1/true to start the timer), `f_billed`). If `f_started` is set but the entry comes back with `started_ts` null, the call fails with `isError` rather than a false success. |
 | `fc_edit_time` | Edit a time entry (`time_id`, optional fields) |
@@ -226,7 +228,7 @@ All tools are prefixed with `fc_`.
 
 | Tool | Description |
 |------|-------------|
-| `fc_fetch_wikis` | List wikis (`project_id`, optional: `limit`, `offset`, `order_title`) |
+| `fc_fetch_wikis` | List wikis with excerpts (`project_id`, optional: `limit`, `offset`, `order_title`, `include_content`) |
 | `fc_fetch_wiki` | Get a wiki (`wiki_id`) |
 | `fc_add_wiki` | Create a wiki (`title`, `project_id`, optional: `description`, `list_id`, `f_private`, `f_public`) |
 | `fc_edit_wiki` | Edit a wiki (`wiki_id`, optional fields) |

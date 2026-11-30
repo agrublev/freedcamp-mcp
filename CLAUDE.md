@@ -112,7 +112,8 @@ scripts/
 - All API access goes through `FreedcampHandler` — tool handlers never call axios directly.
 - Adding a new tool: add Zod schema in `operations/<entity>.js`, add a `{ name, description, schema, handler }` entry in the matching `tools/*.js` file, add the API method in `operations/handler/<entity>.js`, and add a row to `test/tools-coverage.data.js`. Descriptions should say when to use the tool and which tool provides the IDs it needs.
 - Account-admin tools (`restricted: true`) are hidden unless `FREEDCAMP_ENABLE_ACCOUNT_TOOLS=1`.
-- `ok()` (`common/tool-result.js`) caps text output at `FREEDCAMP_MCP_CHARACTER_LIMIT` (25000) and appends a next-page hint when `meta.has_more` is true.
+- `ok()` (`common/tool-result.js`) drops duplicate fields (`description_processed`, `thumb_url`) from structuredContent, adds `meta.next_offset` when `meta.has_more` is true, and caps the text block at `FREEDCAMP_MCP_CHARACTER_LIMIT` (25000). Clients like claude.ai show structuredContent, so cut size in the data (`common/slim.js`), not just the text.
+- Freedcamp has no search or parent-task filter: `fc_search_items` and `fc_fetch_subtasks` page through list endpoints (bounded by `max_scan`).
 - Version lives in two places: `package.json` and `common/version.js` — always use `scripts/release.js` to bump both.
 - The `session.json` file at repo root is runtime state (auth token cache), not source. Don't commit it.
 
