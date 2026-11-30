@@ -1,3 +1,5 @@
+import { dropDuplicateFields, withNextOffset } from "./slim.js";
+
 /**
  * MCP CallToolResult.structuredContent must be a JSON object (a record).
  * The protocol schema is `z.record(z.string(), z.unknown())` — arrays, scalars,
@@ -19,39 +21,28 @@ export function asStructuredContent(data) {
 // (clients validate it against the tool's outputSchema).
 export const CHARACTER_LIMIT = Number(process.env.FREEDCAMP_MCP_CHARACTER_LIMIT) || 25000;
 
-function findMeta(sc) {
-    if (sc.meta && typeof sc.meta === "object") return { meta: sc.meta, holder: sc };
-    const data = sc.data;
-    if (data && typeof data === "object" && data.meta && typeof data.meta === "object") {
-        return { meta: data.meta, holder: data };
-    }
-    return null;
-}
-
 /**
- * Freedcamp list responses carry `meta.has_more` (and `total_count` when
- * true). Turn that into an explicit next-page instruction for the agent.
+ * Next-page instruction for list responses whose meta says has_more.
+ * Expects `meta.next_offset` already set (see withNextOffset).
  * @param {object} sc structuredContent
- * @param {{ offset?: number }} [args] parsed tool arguments
  * @returns {string|null}
  */
-export function paginationHint(sc, args = {}) {
-    const found = findMeta(sc);
-    if (!found || found.meta.has_more !== true) return null;
-    const list = Object.values(found.holder).find(Array.isArray);
-    const offset = Number(args?.offset) || 0;
-    const total = found.meta.total_count ?? found.meta.total;
-    const shown = list ? `${list.length} returned` : "page returned";
-    const next = list ? `offset=${offset + list.length}` : "a larger offset";
-    return `[More results: ${shown}${total != null ? ` of ${total}` : ""}. Call again with ${next} to get the next page.]`;
+export function paginationHint(sc) {
+    const meta = sc?.meta ?? sc?.data?.meta;
+    if (!meta || meta.has_more !== true || meta.next_offset == null) return null;
+    const total = meta.total_count ?? meta.total;
+    return `[More results${total != null ? ` (${total} total)` : ""}. Call again with offset=${meta.next_offset} to get the next page.]`;
 }
 
 /**
  * @param {unknown} data handler result
- * @param {object} [args] parsed tool arguments (used for the pagination hint)
+ * @param {object} [args] parsed tool arguments (used for next_offset)
  */
 export function ok(data, args) {
-    const structuredContent = asStructuredContent(data);
+    const structuredContent = withNextOffset(
+        dropDuplicateFields(asStructuredContent(data)),
+        args
+    );
     let text = JSON.stringify(structuredContent);
     if (text.length > CHARACTER_LIMIT) {
         text =
@@ -59,7 +50,7 @@ export function ok(data, args) {
             `\n[Truncated: response is ${text.length} characters, limit ${CHARACTER_LIMIT}. ` +
             "Narrow it with filters, a project_id, or limit/offset.]";
     }
-    const hint = paginationHint(structuredContent, args);
+    const hint = paginationHint(structuredContent);
     if (hint) text += `\n${hint}`;
     return {
         content: [{ type: "text", text }],

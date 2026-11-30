@@ -69,13 +69,25 @@ test("ok() truncates oversized text but keeps structuredContent whole", async ()
     const result = ok(data);
     assert.ok(result.content[0].text.length < CHARACTER_LIMIT + 300);
     assert.match(result.content[0].text, /\[Truncated: response is \d+ characters/);
-    assert.equal(result.structuredContent, data);
+    assert.deepEqual(result.structuredContent, data);
 });
 
-test("ok() adds a next-page hint when meta.has_more is true", () => {
+test("ok() adds meta.next_offset and a next-page hint when has_more is true", () => {
     const data = { data: { tasks: [{ id: 1 }, { id: 2 }], meta: { has_more: true, total_count: 9 } } };
-    const text = ok(data, { offset: 4 }).content[0].text;
-    assert.match(text, /2 returned of 9\. Call again with offset=6/);
+    const result = ok(data, { offset: 4 });
+    assert.equal(result.structuredContent.data.meta.next_offset, 6);
+    assert.match(result.content[0].text, /\(9 total\)\. Call again with offset=6/);
+    assert.equal(data.data.meta.next_offset, undefined, "input not mutated");
+});
+
+test("ok() drops duplicate description_processed and thumb_url fields deeply", () => {
+    const data = {
+        data: {
+            tasks: [{ id: 1, description: "a", description_processed: "a", files: [{ url: "u", thumb_url: "t" }] }]
+        }
+    };
+    const sc = ok(data).structuredContent;
+    assert.deepEqual(sc.data.tasks[0], { id: 1, description: "a", files: [{ url: "u" }] });
 });
 
 test("ok() adds no hint when has_more is false or absent", () => {
