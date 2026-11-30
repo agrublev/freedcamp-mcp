@@ -194,7 +194,8 @@ describe("notifications window", () => {
         assert.equal(q.following, "1");
         const sixtyDaysMs = 60 * 24 * 3600 * 1000;
         assert.ok(
-            Math.abs(Date.now() / 1000 - q.from_ts - 0) < 60 * 24 * 3600 + 120,
+            // 60 calendar days can be ±1h of 60×24h across a DST change.
+            Math.abs(Date.now() / 1000 - q.from_ts - 60 * 24 * 3600) < 3600 + 120,
             "from_ts should be ~60 days ago"
         );
         assert.ok(/^\d+$/.test(q.from_ts));
