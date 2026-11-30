@@ -10,3 +10,6 @@ ecosystem.config.cjs
 # This repo uses yarn (yarn.lock); do not commit an npm lockfile.
 package-lock.json
 .aionrs
+
+# Evaluations are built from a private Freedcamp workspace; keep them local.
+test/evaluations/
