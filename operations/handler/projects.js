@@ -53,6 +53,15 @@ export class ProjectsMethods {
         });
     }
 
+    // POST installs the app in the project, DELETE removes it (no body). The
+    // backend opened /installs to MCP callers that send X-APP-VERSION: fc_mcp
+    // (issue FRE-2796); other callers get 501 "enabled by request only".
+    async setProjectApp({ project_id, app_id, enabled }) {
+        return this.request(enabled ? "POST" : "DELETE", `/installs/${app_id}/${project_id}`, {
+            headers: { "X-APP-VERSION": "fc_mcp" }
+        });
+    }
+
     async leaveProject({ project_id, membership_id }) {
         return this.request("DELETE", `/project_memberships/${project_id ?? membership_id}`);
     }

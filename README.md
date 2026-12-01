@@ -131,6 +131,7 @@ All tools are prefixed with `fc_`.
 | `fc_fetch_recent_project_ids` | Get recently accessed project IDs |
 | `fc_add_project` | Create a project (`project_name`, optional: `project_description`, `project_color`, `group_id`) |
 | `fc_edit_project` | Edit a project (`project_id`, optional: `project_name`, `project_color`, `group_id`) |
+| `fc_set_project_app` | Turn one app on or off in an existing project (`project_id`, `app_id`, `enabled`) |
 | `fc_leave_project` | Leave a project (`project_id`) |
 | `fc_delete_project` | Delete a project (`project_id`) |
 | `fc_add_favorite_project` | Add project to favorites (`project_id`) |

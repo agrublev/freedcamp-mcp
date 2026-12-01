@@ -55,6 +55,21 @@ export const EditProjectSchema = z.object({
     cs_tpl_id: Opt(z.string()).describe("Custom-field template ID to apply to the project.")
 });
 
+// Apps that can be switched per project (the same set fc_add_project accepts).
+// Files (6) is always on, and account-level modules are not open to the MCP.
+const PROJECT_APP_IDS = [2, 3, 4, 5, 13, 14, 19];
+
+export const SetProjectAppSchema = z.object({
+    project_id: z.string().describe("ID of the project to change."),
+    app_id: z
+        .union(PROJECT_APP_IDS.map((id) => z.literal(id)))
+        .describe(
+            "The one app to turn on or off: 2 Tasks, 3 Discussions, 4 Milestones, 5 Time, " +
+                "13 Issue Tracker, 14 Wikis, 19 Calendar."
+        ),
+    enabled: z.boolean().describe("true turns the app on, false turns it off.")
+});
+
 // The API path is DELETE /project_memberships/{project_id}. `membership_id` is
 // the old (misnamed) argument, still accepted so existing callers keep working.
 export const LeaveProjectSchema = z

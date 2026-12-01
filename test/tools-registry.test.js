@@ -251,7 +251,11 @@ describe("registry quality", () => {
                 assert.equal(a.readOnlyHint, true, tool.name);
                 assert.equal(a.destructiveHint, false, tool.name);
             }
-            if (/^fc_delete_/.test(tool.name) || tool.name === "fc_leave_project") {
+            if (
+                /^fc_delete_/.test(tool.name) ||
+                tool.name === "fc_leave_project" ||
+                tool.name === "fc_set_project_app"
+            ) {
                 assert.equal(a.destructiveHint, true, tool.name);
                 assert.equal(a.readOnlyHint, false, tool.name);
             }

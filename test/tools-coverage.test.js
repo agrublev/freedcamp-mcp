@@ -93,7 +93,9 @@ describe("input rejection", () => {
         { tool: "fc_time_action", args: { time_id: "t1", action: "bogus" } }, // invalid enum
         { tool: "fc_batch_edit_tasks", args: { batch_ids: [] } }, // min(1)
         { tool: "fc_register_user", args: { email: "not-an-email", password: "x", first_name: "A", last_name: "B" } },
-        { tool: "fc_upload_file", args: { filename: "x" } } // refine: file_path or content_base64
+        { tool: "fc_upload_file", args: { filename: "x" } }, // refine: file_path or content_base64
+        { tool: "fc_set_project_app", args: { project_id: "77", app_id: 6, enabled: false } }, // Files cannot be switched
+        { tool: "fc_set_project_app", args: { project_id: "77", app_id: 14 } } // enabled is required
     ];
 
     for (const { tool, args } of cases) {

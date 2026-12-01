@@ -143,6 +143,18 @@ export const projectTools = [
         handler: (fc, a) => fc.editProject(a)
     },
     {
+        name: "fc_set_project_app",
+        description:
+            "Turn ONE app (Tasks, Wikis, Issue Tracker, ...) on or off in an existing project. " +
+            "Only the app you name changes; the project's other apps stay as they are. Turning " +
+            "an app off removes it from the project for every member, so do that only when asked. " +
+            "The caller must be a manager of the project. Read the project's applications with " +
+            "fc_fetch_project afterwards to confirm. " +
+            PROJECT_HINT,
+        schema: projects.SetProjectAppSchema,
+        handler: (fc, a) => fc.setProjectApp(a)
+    },
+    {
         name: "fc_leave_project",
         description:
             "Remove the current user from a project. You lose access until re-invited. Not " +

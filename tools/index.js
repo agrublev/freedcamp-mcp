@@ -37,12 +37,14 @@ export function selectTools({ accountTools = accountToolsEnabledFromEnv() } = {}
 
 // ── Annotations ────────────────────────────────────────────────────────────
 // Derived from the naming convention: fc_fetch_*/fc_get_*/fc_validate_* only
-// read; fc_delete_* (plus fc_leave_project) are destructive; reads, deletes
-// and edits/updates are idempotent. Every tool calls the external API.
+// read; fc_delete_* (plus fc_leave_project and fc_set_project_app, which can
+// switch an app off) are destructive; reads, deletes and edits/updates are
+// idempotent. Every tool calls the external API.
 /** @param {string} name */
 export function inferAnnotations(name) {
     const readOnlyHint = /^fc_(fetch|get|validate)_/.test(name);
-    const destructiveHint = /^fc_delete_/.test(name) || name === "fc_leave_project";
+    const destructiveHint =
+        /^fc_delete_/.test(name) || name === "fc_leave_project" || name === "fc_set_project_app";
     const idempotentHint = readOnlyHint || destructiveHint || /^fc_(edit|update)_/.test(name);
     return { readOnlyHint, destructiveHint, idempotentHint, openWorldHint: true };
 }

@@ -226,12 +226,14 @@ class FreedcampHandler {
 
     /**
      * Generic request helper. Strips null/undefined values from `params` and `data`.
+     * `headers` are extra request headers; the auth headers are added on top.
      */
-    async request(method, url, { params = {}, data = null } = {}) {
+    async request(method, url, { params = {}, data = null, headers = null } = {}) {
         const cleanParams = Object.fromEntries(
             Object.entries(params).filter(([, v]) => v !== null && v !== undefined)
         );
         const config = { method, url, params: cleanParams };
+        if (headers) config.headers = headers;
         if (data !== null) {
             config.data = Object.fromEntries(
                 Object.entries(data).filter(([, v]) => v !== null && v !== undefined)

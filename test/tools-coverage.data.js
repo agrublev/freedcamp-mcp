@@ -774,6 +774,26 @@ export const COVERAGE = [
         body: { project_name: "Renamed" }
     },
     {
+        // on → POST, no body, and the header the backend requires for MCP callers
+        tool: "fc_set_project_app",
+        args: { project_id: "77", app_id: 14, enabled: true },
+        method: "POST",
+        path: "/installs/14/77",
+        check: (_result, _mcp, api) => {
+            const req = api.requests.find((r) => r.path === "/installs/14/77");
+            if (req.headers["x-app-version"] !== "fc_mcp") throw new Error("expected X-APP-VERSION: fc_mcp");
+            if (req.headers["x-freedcamp-api-token"] !== "tok-123") throw new Error("auth headers must be kept");
+            if (req.body !== undefined) throw new Error("expected no request body");
+        }
+    },
+    {
+        // off → DELETE on the same path
+        tool: "fc_set_project_app",
+        args: { project_id: "77", app_id: 14, enabled: false },
+        method: "DELETE",
+        path: "/installs/14/77"
+    },
+    {
         tool: "fc_leave_project",
         args: { project_id: "p1" },
         method: "DELETE",
