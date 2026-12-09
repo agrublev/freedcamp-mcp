@@ -13,6 +13,7 @@ import { accountTools } from "./account.js";
  * @property {string} [title]         overrides the title derived from the name
  * @property {import("zod").ZodTypeAny} [outputSchema]  defaults to ApiResponseSchema
  * @property {boolean} [restricted]   account-admin tool, hidden unless enabled
+ * @property {string} [resultNote]    line appended to the text result (next-step reminder)
  */
 
 /** @type {ToolDef[]} */

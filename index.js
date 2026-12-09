@@ -114,7 +114,9 @@ function buildServer(fc, opts = {}) {
         try {
             if (!tool) throw new Error(unknownToolMessage(name));
             const args = tool.schema.parse(rawArgs ?? {});
-            return ok(await tool.handler(fc, args), args);
+            const result = ok(await tool.handler(fc, args), args);
+            if (tool.resultNote) result.content[0].text += `\n${tool.resultNote}`;
+            return result;
         } catch (err) {
             const message = describeToolError(name, err);
             const result = { isError: true, content: [{ type: "text", text: message }] };

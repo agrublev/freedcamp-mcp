@@ -138,7 +138,7 @@ class FreedcampHandler {
                 }
 
                 // 429 → exponential backoff with Retry-After honoring
-                if (status === 429) {
+                if (status === 429 && !cfg.noRetry429) {
                     cfg.__retry429 = (cfg.__retry429 || 0) + 1;
                     if (cfg.__retry429 <= 4) {
                         const headerWait = Number(error.response.headers?.["retry-after"]);
@@ -251,7 +251,7 @@ class FreedcampHandler {
      * Builds an actionable error message from a failed axios request, adding a
      * hint for common HTTP statuses so the agent knows how to react.
      */
-    _describeError(method, url, error) {
+    _describeError(method, url, error, extraHints = null) {
         const status = error.response?.status;
         const apiMsg = error.response?.data?.msg || error.message;
         const hints = {
@@ -261,6 +261,7 @@ class FreedcampHandler {
             429: "rate limited — retries were exhausted; wait before retrying"
         };
         const hint =
+            extraHints?.[status] ||
             hints[status] || (status >= 500 ? "Freedcamp server error — retry later" : null);
         return `${method} ${url} failed${status ? ` (HTTP ${status})` : ""}: ${apiMsg}${
             hint ? ` (${hint})` : ""

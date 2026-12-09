@@ -56,7 +56,9 @@ export function makeHandler(apiBaseUrl, { apiKey = "test-key", apiSecret = "test
 export function assertEnvelopeOk(result) {
     assert.equal(result.content?.[0]?.type, "text");
     assert.ok("structuredContent" in result, "expected structuredContent on the result");
-    const parsed = JSON.parse(result.content[0].text);
+    // Trailing "[...]" lines are hints for the model (pagination, next step), not data.
+    const json = result.content[0].text.replace(/(\n\[[^\n]*\])+$/, "");
+    const parsed = JSON.parse(json);
     assert.deepEqual(parsed, result.structuredContent, "text content and structuredContent must agree");
     return parsed;
 }

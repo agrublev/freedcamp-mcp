@@ -1047,6 +1047,43 @@ export const COVERAGE = [
         formData: { project_id: "77", application_id: 2, item_id: "42" }
     },
     {
+        tool: "fc_request_upload_url",
+        args: { application_id: 2, project_id: "77", item_id: "42", filename: "shot.png", mime_type: "image/png", size: 98431 },
+        method: "POST",
+        path: "/file_uploads",
+        body: { application_id: 2, project_id: "77", item_id: "42", name: "shot.png", mime_type: "image/png", size: 98431 },
+        respond: {
+            http_code: 200, msg: "OK", error_id: 0,
+            data: {
+                upload_id: 15, upload_url: "https://b.s3.amazonaws.com/p/x?X-Amz-Signature=abc&a=1",
+                upload_method: "PUT", upload_headers: { "Content-Type": "image/png" },
+                name: "shot.png", size: 98431, expires_in: 900
+            }
+        },
+        check: (result, _mcp, api) => {
+            const d = result.structuredContent.data;
+            if (d.upload_id !== 15) throw new Error("expected upload_id");
+            if (!d.curl_command.includes("'https://b.s3.amazonaws.com/p/x?X-Amz-Signature=abc&a=1'")) throw new Error("curl must carry the URL");
+            if (!d.curl_command.includes("-H 'Content-Type: image/png'")) throw new Error("curl must carry the content type");
+            if (!result.content[0].text.includes("fc_complete_upload")) throw new Error("expected next-step reminder");
+            const req = api.requests.find((r) => r.path === "/file_uploads");
+            if (req.headers["x-app-version"] !== "fc_mcp") throw new Error("expected X-APP-VERSION: fc_mcp");
+        }
+    },
+    {
+        tool: "fc_complete_upload",
+        args: { upload_id: 15 },
+        method: "POST",
+        path: "/file_uploads/15/complete",
+        respond: { http_code: 200, msg: "OK", error_id: 0, data: { files: [{ id: "f9", name: "shot.png" }] } },
+        check: (result, _mcp, api) => {
+            if (result.structuredContent.data.files[0].id !== "f9") throw new Error("expected the file");
+            const req = api.requests.find((r) => r.path === "/file_uploads/15/complete");
+            if (req.body !== undefined) throw new Error("expected no request body");
+            if (req.headers["x-app-version"] !== "fc_mcp") throw new Error("expected X-APP-VERSION: fc_mcp");
+        }
+    },
+    {
         tool: "fc_delete_file",
         args: { file_id: "f1" },
         method: "DELETE",

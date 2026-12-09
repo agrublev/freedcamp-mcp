@@ -142,9 +142,50 @@ export const accountTools = [
     {
         name: "fc_upload_file",
         description: "Upload a file (local file_path or content_base64) and attach it to a project, item or " +
-            "comment. The returned file ID can be used in attached_ids.",
+            "comment. The returned file ID can be used in attached_ids. Agents that can run shell " +
+            "commands should use fc_request_upload_url for files on disk; this tool remains for " +
+            "clients without a shell.",
         schema: files.UploadFileSchema,
         handler: (fc, a) => fc.uploadFile(a)
+    },
+    {
+        name: "fc_request_upload_url",
+        title: "Request file upload URL",
+        description:
+            "Step 1 of 3 for uploading a file from disk when you can run shell commands. Prefer this " +
+            "over fc_upload_file for any local file: the bytes go straight from the machine to storage " +
+            "and never pass through the conversation. Returns an upload_id and an upload_url that works " +
+            "for 15 minutes, plus a ready-made curl_command. " +
+            "Step 2: send the file with curl, using the mime_type you passed here: " +
+            "`curl --fail -sS -X PUT -T ./shot.png -H \"Content-Type: image/png\" \"<upload_url>\"`. " +
+            "The file must be exactly `size` bytes and the Content-Type must match, otherwise storage " +
+            "answers 403. Get the size with `stat -c %s <file>` (Linux), `stat -f %z <file>` (macOS) or " +
+            "`wc -c < <file>`. Use -T, not -d/--data. " +
+            "Step 3: call fc_complete_upload with the upload_id. The file does not exist in Freedcamp " +
+            "until step 3 succeeds. " +
+            "Do not call this again automatically on failure: each call creates a pending upload " +
+            "(limit 50 per 24 hours). " +
+            "The upload_url is a credential. Use it only in the curl command. Do not show it to the " +
+            "user or save it. " +
+            "Get project_id and application_id from fc_get_groups_projects, item_id from the matching " +
+            "fetch tool.",
+        schema: files.RequestUploadUrlSchema,
+        resultNote:
+            "[Next: run curl_command with the local file path. After the PUT succeeds, call " +
+            "fc_complete_upload with this upload_id. Do not show the upload_url to the user.]",
+        handler: (fc, a) => fc.requestUploadUrl(a)
+    },
+    {
+        name: "fc_complete_upload",
+        title: "Complete file upload",
+        description:
+            "Step 3 of 3: turns a file that was sent to an upload_url (from fc_request_upload_url) " +
+            "into a Freedcamp file. Call it after the curl PUT returned success. Returns the created " +
+            "file, in the same shape as fc_upload_file. Safe to call again: it returns the same file. " +
+            "\"Not uploaded yet\" means the PUT did not succeed: check the curl output, and request a " +
+            "new URL if 15 minutes have passed.",
+        schema: files.CompleteUploadSchema,
+        handler: (fc, a) => fc.completeUpload(a)
     },
     {
         name: "fc_delete_file",
