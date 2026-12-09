@@ -1037,11 +1037,14 @@ export const COVERAGE = [
             filename: "a.txt",
             mime_type: "text/plain",
             project_id: "77",
+            application_id: 2,
             item_id: "42"
         },
         method: "POST",
         path: "/files",
-        form: ["project_id", "item_id"]
+        // The API reads metadata only from a JSON-encoded `data` field.
+        form: ["data"],
+        formData: { project_id: "77", application_id: 2, item_id: "42" }
     },
     {
         tool: "fc_delete_file",

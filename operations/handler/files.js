@@ -68,9 +68,11 @@ export class FilesMethods {
         const form = new FormData();
         form.append("file", blob, name);
         const meta = { project_id, group_id, application_id, item_id, comment_id, temporary };
-        for (const [k, v] of Object.entries(meta)) {
-            if (v !== null && v !== undefined) form.append(k, String(v));
-        }
+        // The API reads multipart metadata from one JSON-encoded `data` field (see api_docs/swagger.json).
+        const cleanMeta = Object.fromEntries(
+            Object.entries(meta).filter(([, v]) => v !== null && v !== undefined)
+        );
+        form.append("data", JSON.stringify(cleanMeta));
         try {
             const res = await this.client.post("/files", form);
             return res.data;

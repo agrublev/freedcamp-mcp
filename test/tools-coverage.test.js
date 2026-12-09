@@ -74,6 +74,11 @@ for (const row of COVERAGE) {
                 row.form,
                 "multipart metadata fields"
             );
+            if (row.formData) assert.deepEqual(
+                JSON.parse(req.body.data),
+                row.formData,
+                "multipart `data` JSON"
+            );
         }
 
         // Output format: text content is the JSON serialization of structuredContent.
