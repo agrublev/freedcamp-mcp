@@ -6,6 +6,7 @@ import { fileURLToPath } from "url";
 import { dirname } from "path";
 import axios from "axios";
 import crypto from "crypto";
+import { VERSION } from "../common/version.js";
 import { TimeActionNoopError } from "./handler/errors.js";
 import { TasksMethods } from "./handler/tasks.js";
 import { ListsMethods } from "./handler/lists.js";
@@ -67,6 +68,14 @@ class FreedcampHandler {
         this.sessionData = null;
         this.sessionToken = null;
         this.userId = null;
+        // OAuth (fc_mcp) mode: when set, every request is sent with
+        // "Authorization: Bearer <accessToken>" and takes precedence over the
+        // session token and HMAC signing. Assigned by http.js per user.
+        this.accessToken = null;
+        // Called with the rejected token when Freedcamp refuses the Bearer
+        // token (confirmed against /sessions/current). The handler never
+        // refreshes tokens itself — see oauth.js.
+        this.onAccessTokenRejected = null;
         this.client = this.createClient();
     }
 
@@ -84,7 +93,19 @@ class FreedcampHandler {
                 config.data.constructor.name === "FormData";
             const contentType = isFormData ? {} : { "Content-Type": "application/json" };
 
-            if (this.sessionToken && this.userId) {
+            if (this.accessToken) {
+                // Remember which token was used so a late 401 is not blamed
+                // on a newer token.
+                config.__bearer = this.accessToken;
+                config.headers = {
+                    ...(config.headers || {}),
+                    Authorization: `Bearer ${this.accessToken}`,
+                    // Freedcamp requires a value containing "fc_mcp".
+                    "X-APP-VERSION": `fc_mcp_${VERSION}`,
+                    ...contentType,
+                    Accept: "application/json"
+                };
+            } else if (this.sessionToken && this.userId) {
                 config.headers = {
                     ...(config.headers || {}),
                     "X-Freedcamp-API-Token": this.sessionToken,
@@ -128,6 +149,13 @@ class FreedcampHandler {
                 const status = error.response?.status;
                 const cfg = error.config || {};
 
+                // Bearer mode: there is no session to refresh. Confirm the
+                // token itself is dead (not just this endpoint) and report it.
+                if (status === 401 && cfg.__bearer) {
+                    await this._reportRejectedToken(cfg);
+                    throw error;
+                }
+
                 // 401 → refresh session and retry once
                 if (status === 401 && this.sessionToken) {
                     console.error("Session expired, refreshing...");
@@ -161,6 +189,25 @@ class FreedcampHandler {
         return client;
     }
 
+    /**
+     * After a 401 in Bearer mode, asks /sessions/current whether the token is
+     * still accepted. Only a second 401 there counts as a rejected token.
+     */
+    async _reportRejectedToken(cfg) {
+        if (cfg.__authProbe || typeof this.onAccessTokenRejected !== "function") return;
+        const token = cfg.__bearer;
+        if (cfg.url !== "/sessions/current") {
+            if (token !== this.accessToken) return;
+            try {
+                await this.client.get("/sessions/current", { __authProbe: true });
+                return; // token works — the 401 was specific to that endpoint
+            } catch (probeError) {
+                if (probeError.response?.status !== 401) return;
+            }
+        }
+        this.onAccessTokenRejected(token);
+    }
+
     async initialize() {
         if (this.sessionFilePath && fs.existsSync(this.sessionFilePath)) {
             try {
@@ -179,7 +226,12 @@ class FreedcampHandler {
         } catch (error) {
             // Non-fatal: HMAC-signed requests work without a session token, and the
             // session is re-fetched automatically on the first 401 response.
-            console.error("Session prefetch failed (falling back to HMAC auth):", error.message);
+            console.error(
+                this.accessToken
+                    ? "Session prefetch failed:"
+                    : "Session prefetch failed (falling back to HMAC auth):",
+                error.message
+            );
         }
     }
 
@@ -255,7 +307,9 @@ class FreedcampHandler {
         const status = error.response?.status;
         const apiMsg = error.response?.data?.msg || error.message;
         const hints = {
-            401: "authentication failed — check FREEDCAMP_API_KEY/FREEDCAMP_API_SECRET, or the session may need to be refreshed",
+            401: this.accessToken
+                ? "authentication failed — the Freedcamp sign-in has expired or was revoked; reconnect the Freedcamp MCP server"
+                : "authentication failed — check FREEDCAMP_API_KEY/FREEDCAMP_API_SECRET, or the session may need to be refreshed",
             403: "permission denied — the authenticated user may not have access to this project/item",
             404: "not found — verify the ID exists and is accessible to the authenticated user",
             429: "rate limited — retries were exhausted; wait before retrying"

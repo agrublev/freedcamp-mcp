@@ -8,7 +8,7 @@ MCP Server for the [Freedcamp](https://freedcamp.com) API, enabling project mana
 
 > Prefer not to run anything yourself? A hosted instance with OAuth sign-in is
 > available at `https://mcp.freedcamp.com/mcp` — point any MCP client at
-> that URL and authorize with your own Freedcamp API key/secret in the browser.
+> that URL and sign in with your Freedcamp account in the browser (no API key needed).
 > See [mcp-docs.freedcamp.top](https://mcp-docs.freedcamp.top) for per-client
 > instructions.
 
@@ -94,27 +94,68 @@ npx freedcamp-mcp-server
 ```
 
 Then point any MCP client that supports remote (Streamable HTTP) servers at
-`https://mcp.example.com/mcp`. The client will open an OAuth authorization
-page that asks for the user's own Freedcamp API key and secret (from
-Freedcamp → **Settings → API**). Those credentials are verified against the
-Freedcamp API and exchanged for a bearer token the client uses on subsequent
-requests.
+`https://mcp.example.com/mcp`.
+
+### Sign-in flow
+
+Users sign in on Freedcamp's own consent screen (the `fc_mcp` OAuth flow). No
+API key or secret is entered anywhere.
+
+1. The MCP client opens `/authorize` on this server (OAuth 2.1 with PKCE and
+   dynamic client registration, as before).
+2. The server redirects the browser to
+   `https://freedcamp.com/oauth/authorize` (`client_id=fc_mcp`, `scope=API`).
+   A redirect destination that is not a known MCP client or a local app gets a
+   confirmation page first.
+3. Freedcamp sends the user back to the **callback URL** with a code. The
+   server exchanges it at `https://freedcamp.com/oauth/token` for a Freedcamp
+   access token and refresh token.
+4. The MCP client receives its own authorization code and exchanges it at
+   `/token` for an MCP access token and refresh token.
+5. Tool calls reach the Freedcamp API with `Authorization: Bearer <token>` and
+   `X-APP-VERSION: fc_mcp_<version>`.
+
+If the user clicks **Deny**, the MCP client gets a standard
+`error=access_denied` redirect.
+
+**Callback URL:** `<MCP_PUBLIC_URL>/oauth/callback`, for example
+`https://mcp.freedcamp.com/oauth/callback`. This exact string is sent to
+Freedcamp as `redirect_uri`, so `MCP_PUBLIC_URL` must be the public HTTPS URL
+users reach, and Freedcamp must accept that callback for `fc_mcp`.
+
+**Tokens and storage:** nothing is written to disk and there is no database.
+
+- The MCP access token carries the user's Freedcamp access token; the MCP
+  refresh token carries the Freedcamp refresh token. Both are encrypted with
+  AES-256-GCM under `OAUTH_TOKEN_SECRET`.
+- The MCP access token expires just before the Freedcamp token (about 30
+  days). The client then uses its refresh token, and the server refreshes the
+  Freedcamp tokens at that moment.
+- If Freedcamp rejects an access token early (for example the user revoked
+  access), the server answers `401` so the client refreshes or signs in again.
+- Sign-ins in progress (10 minutes at most) are kept in memory, so a restart
+  only interrupts someone who is on the consent screen at that moment.
+- Bearer tokens issued by older versions (they embed an API key/secret) keep
+  working until they expire, 30 days at most. Change `OAUTH_TOKEN_SECRET` to
+  end them at once.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `MCP_TRANSPORT` | `stdio` | Set to `http` to enable the HTTP + OAuth server |
 | `PORT` | `3000` | Port the HTTP server listens on |
 | `HOST` | `127.0.0.1` | Interface to bind; use `0.0.0.0` behind a proxy |
-| `MCP_PUBLIC_URL` | `http://<host>:<port>` | Public base URL advertised in OAuth metadata — set to your external HTTPS URL in production |
-| `OAUTH_TOKEN_SECRET` | random per boot | Secret used to encrypt bearer tokens. Set a stable random value so tokens survive restarts |
-| `FREEDCAMP_API_KEY` / `FREEDCAMP_API_SECRET` | — | Only required in `stdio` mode; ignored in `http` mode (each user supplies their own) |
+| `MCP_PUBLIC_URL` | `http://<host>:<port>` | Public base URL advertised in OAuth metadata, and the base of the Freedcamp callback URL (`<MCP_PUBLIC_URL>/oauth/callback`) — set to your external HTTPS URL in production |
+| `OAUTH_TOKEN_SECRET` | random per boot | Secret used to encrypt bearer and refresh tokens. Set a stable random value so tokens survive restarts |
+| `OAUTH_ALLOWED_REDIRECT_HOSTS` | — | Optional comma-separated allowlist of web hosts MCP clients may redirect to. Loopback and custom-scheme redirects are always allowed |
+| `FREEDCAMP_OAUTH_URL` | `https://freedcamp.com/oauth` | Base URL of Freedcamp's OAuth endpoints (`/authorize`, `/token`). Only change it for testing |
+| `FREEDCAMP_API_KEY` / `FREEDCAMP_API_SECRET` | — | Only required in `stdio` mode; ignored in `http` mode (each user signs in with Freedcamp) |
 | `FREEDCAMP_ENABLE_ACCOUNT_TOOLS` | off | Set to `1` to expose account-admin tools (marked † below). Applies to both modes |
 | `FREEDCAMP_MCP_CHARACTER_LIMIT` | `25000` | Max characters of JSON in a tool's text result; longer results are cut with a note (structured content stays complete) |
 
-> **Note:** Freedcamp's API does not natively issue OAuth tokens, so this
-> server acts as the OAuth authorization server: bearer tokens embed the
-> user's API credentials, encrypted with AES-256-GCM under
-> `OAUTH_TOKEN_SECRET`. No credentials or tokens are written to disk.
+> **Note:** Freedcamp's OAuth has no PKCE, client secret, or dynamic client
+> registration, which MCP clients need. So this server stays the OAuth
+> authorization server that MCP clients talk to, and uses Freedcamp's `fc_mcp`
+> flow behind it for the actual sign-in.
 
 ---
 

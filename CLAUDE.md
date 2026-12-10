@@ -29,7 +29,7 @@ FREEDCAMP_API_SECRET=...
 
 Server exits immediately if either is missing (in the default `stdio` mode).
 In `http` mode (`MCP_TRANSPORT=http`) these are not required — each user
-authorizes with their own Freedcamp API key/secret via OAuth.
+signs in on Freedcamp's consent screen (the `fc_mcp` OAuth flow).
 
 ## Architecture
 
@@ -43,7 +43,10 @@ tools/
   account.js             # tool defs: users, notifications, files, misc, name-based helpers
 http.js                  # Streamable HTTP transport + OAuth router (MCP_TRANSPORT=http)
 oauth.js                 # FreedcampOAuthProvider — OAuthServerProvider whose /authorize
-                         # page collects + verifies Freedcamp API key/secret
+                         # redirects to Freedcamp's consent screen (fc_mcp); handles
+                         # /oauth/callback and token refresh
+common/oauth-pages.js    # HTML for the sign-in confirmation and error pages
+operations/fc-oauth.js   # FreedcampOAuthClient — authorize URL, code exchange, refresh
 operations/
   fc-handler.js          # FreedcampHandler core — auth, axios client, request(), session mgmt
   handler/*.js           # API methods per domain, mixed into FreedcampHandler.prototype
@@ -76,12 +79,12 @@ scripts/
 1. `index.js` picks a transport from `MCP_TRANSPORT` (`stdio` default, `http` for OAuth).
 2. stdio: builds one `FreedcampHandler` from env credentials and one MCP server.
    http: `http.js` runs `mcpAuthRouter` (OAuth endpoints) + a bearer-authed `/mcp`.
-   Each bearer token maps to a lazily created `FreedcampHandler` (from the
-   credentials the user entered on the OAuth page) and its own MCP server via
+   Each sign-in maps to a lazily created `FreedcampHandler` (using the Freedcamp
+   access token carried inside the bearer token) and its own MCP server via
    `buildServer(fc)`, so one process serves many Freedcamp accounts.
 3. Registers ~75 tools (CRUD for tasks, lists, comments, events, discussions, issues, milestones, times, wikis, projects, CRM, users, notifications, misc)
 4. Each `CallTool` request: parse args with the tool's Zod schema -> call the matching `fc.*` method -> return JSON
-5. Auth: HMAC-SHA1 signature on every request (apiKey + timestamp hashed with apiSecret). Session token auth as fallback with auto-refresh on 401. In http mode the per-user key/secret come from the OAuth token.
+5. Auth: HMAC-SHA1 signature on every request (apiKey + timestamp hashed with apiSecret). Session token auth as fallback with auto-refresh on 401. In http mode requests use `Authorization: Bearer <Freedcamp access token>` + `X-APP-VERSION: fc_mcp_<version>` instead; Freedcamp tokens are refreshed only in the MCP refresh grant (`oauth.js`).
 
 ### Key patterns
 
