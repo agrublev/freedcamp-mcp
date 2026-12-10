@@ -12,8 +12,8 @@ import { ALL_TOOLS, ACCOUNT_TOOLS_ENV, selectTools, toListEntry } from "./tools/
 // ── Transport selection ────────────────────────────────────────────────────
 // stdio (default): single user, credentials come from FREEDCAMP_API_KEY /
 // FREEDCAMP_API_SECRET env vars. http: multi-user, each MCP client completes
-// an OAuth flow and supplies its own Freedcamp API credentials (see http.js /
-// oauth.js) — no shared env credentials are required in that mode.
+// an OAuth flow and the user signs in on Freedcamp's consent screen (see
+// http.js / oauth.js) — no shared env credentials are required in that mode.
 const useHttpTransport = (process.env.MCP_TRANSPORT || "stdio").toLowerCase() === "http";
 
 const apiKey = process.env.FREEDCAMP_API_KEY;
@@ -40,9 +40,10 @@ if (isMain && !useHttpTransport && missingCreds.length) {
     process.exit(1);
 }
 
-// ── OAuth token → Freedcamp handler cache (HTTP mode only) ────────────────
-// Maps bearer tokens to a lazily created, initialized FreedcampHandler so
-// that a single process can safely serve many Freedcamp accounts at once.
+// ── OAuth sign-in → Freedcamp handler cache (HTTP mode only) ──────────────
+// Maps each sign-in (its grant id; the bearer token for legacy API-key
+// tokens) to a lazily created, initialized FreedcampHandler so that a single
+// process can safely serve many Freedcamp accounts at once.
 const httpHandlers = new Map();
 
 function handlerForToken(token) {
