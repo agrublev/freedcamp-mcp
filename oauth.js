@@ -186,6 +186,38 @@ export class FreedcampOAuthProvider {
         return client;
     }
 
+    /**
+     * Re-adopts an unregistered client at /token when it presents a refresh
+     * token this server issued to that same client_id. Adopted clients live
+     * only in memory, so without this a restart would break their refresh.
+     * Returns undefined if the token does not prove the client_id.
+     */
+    adoptClientForRefresh(clientId, refreshToken) {
+        if (typeof clientId !== "string" || !ADOPTABLE_CLIENT_ID.test(clientId)) return undefined;
+        if (this.clientsStore.getClient(clientId)) return undefined;
+        let payload;
+        try {
+            payload = this._decrypt(refreshToken);
+        } catch {
+            return undefined;
+        }
+        if (payload?.typ !== "refresh" || payload.clientId !== clientId) return undefined;
+        const client = {
+            client_id: clientId,
+            client_name: "An unregistered application",
+            redirect_uris: [],
+            token_endpoint_auth_method: "none",
+            grant_types: ["authorization_code", "refresh_token"],
+            response_types: ["code"],
+            client_id_issued_at: Math.floor(Date.now() / 1000)
+        };
+        this._adoptedClients.set(clientId, client);
+        while (this._adoptedClients.size > MAX_ADOPTED_CLIENTS) {
+            this._adoptedClients.delete(this._adoptedClients.keys().next().value);
+        }
+        return client;
+    }
+
     /** Classifies a redirect URI: "local" (loopback/custom scheme), "trusted", or "unknown". */
     _redirectKind(uri) {
         let u;
@@ -412,12 +444,20 @@ export class FreedcampOAuthProvider {
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("Referrer-Policy", "no-referrer");
         const { state: upstreamState, code, error } = req.query || {};
-        const entry = typeof upstreamState === "string" ? this._pendingAuths.get(upstreamState) : undefined;
-        if (entry) this._pendingAuths.delete(upstreamState); // single use
+        const cookies = parseCookies(req.headers?.cookie);
+        let stateKey = typeof upstreamState === "string" ? upstreamState : undefined;
+        // A denial that arrives without state is matched by the browser's
+        // flow cookie instead, so the client still gets its error redirect.
+        // Never done for a code: that would let a code be injected.
+        if (!this._pendingAuths.has(stateKey) && typeof error === "string" && error && !code) {
+            stateKey = this._pendingStateForCookies(cookies);
+        }
+        const entry = this._pendingAuths.get(stateKey);
+        if (entry) this._pendingAuths.delete(stateKey); // single use
         if (!entry || entry.expiresAt < Date.now()) {
             return renderErrorPage(res, 400, "This sign-in link has expired or was already used.");
         }
-        const cookie = parseCookies(req.headers?.cookie)[entry.cookieName];
+        const cookie = cookies[entry.cookieName];
         res.append("Set-Cookie", this._cookie(entry.cookieName, "", { sameSite: "Lax", maxAgeS: 0 }));
         if (!matchesHash(cookie, entry.nonceHash)) {
             return renderErrorPage(res, 400, "This sign-in was started in a different browser.");
@@ -470,6 +510,19 @@ export class FreedcampOAuthProvider {
         target.searchParams.set("code", mcpCode);
         if (entry.state !== undefined) target.searchParams.set("state", entry.state);
         res.redirect(302, target.href);
+    }
+
+    /** State of the one pending sign-in this browser's flow cookies belong to, if exactly one. */
+    _pendingStateForCookies(cookies) {
+        const names = Object.keys(cookies).filter((name) => name.startsWith(FLOW_COOKIE_PREFIX));
+        if (!names.length) return undefined;
+        const matches = [];
+        for (const [state, entry] of this._pendingAuths) {
+            if (names.includes(entry.cookieName) && matchesHash(cookies[entry.cookieName], entry.nonceHash)) {
+                matches.push(state);
+            }
+        }
+        return matches.length === 1 ? matches[0] : undefined;
     }
 
     // ── Code exchange ──────────────────────────────────────────────────────

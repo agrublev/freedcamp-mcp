@@ -92,6 +92,16 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
         next();
     });
 
+    // Same idea at /token for refresh: an adopted client is forgotten on
+    // restart, but its refresh token proves the client_id it was issued to.
+    app.post("/token", express.urlencoded({ extended: false }), async (req, res, next) => {
+        const { grant_type: grantType, client_id: clientId, refresh_token: refreshToken } = req.body || {};
+        if (grantType === "refresh_token" && typeof clientId === "string") {
+            provider.adoptClientForRefresh(clientId, refreshToken);
+        }
+        next();
+    });
+
     // OAuth authorization server endpoints (metadata, /authorize, /token, /register).
     app.use(
         mcpAuthRouter({

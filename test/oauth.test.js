@@ -214,6 +214,53 @@ test("callback rejects unknown, replayed, expired and foreign-browser states wit
     assert.deepEqual(p._upstream.calls.exchange, []);
 });
 
+test("a denial without state is matched by the flow cookie; a code without state never is", async () => {
+    const p = newProvider();
+    const client = register(p, "http://localhost:33418/callback", "Client");
+
+    const start = await render(p, client);
+    const denied = fakeRes({ cookie: cookieHeader(start), query: { error: "access_denied" } });
+    await p.handleCallback(denied.req, denied);
+    const url = new URL(denied.location);
+    assert.equal(url.searchParams.get("error"), "access_denied");
+    assert.equal(url.searchParams.get("state"), "s");
+
+    // No cookie: nothing to match, so no redirect.
+    await render(p, client);
+    const anonymous = fakeRes({ query: { error: "access_denied" } });
+    await p.handleCallback(anonymous.req, anonymous);
+    assert.equal(anonymous.statusCode, 400);
+
+    const again = await render(p, client);
+    const injected = fakeRes({ cookie: cookieHeader(again), query: { code: "attacker-code" } });
+    await p.handleCallback(injected.req, injected);
+    assert.equal(injected.statusCode, 400);
+    assert.equal(injected.location, undefined);
+    assert.deepEqual(p._upstream.calls.exchange, []);
+});
+
+test("an unregistered client can refresh after a restart, but only with its own refresh token", async () => {
+    const before = newProvider();
+    const stale = "82bad9c4-b02a-4ad8-8473-8d567d145cea";
+    const client = before.adoptClient(stale, "http://localhost:57484/callback");
+    const tokens = await tokensFor(before, client);
+
+    const after = newProvider();
+    assert.equal(after.clientsStore.getClient(stale), undefined);
+    assert.equal(after.adoptClientForRefresh("someone-else", tokens.refresh_token), undefined);
+    assert.equal(after.adoptClientForRefresh(stale, tokens.access_token), undefined);
+    assert.equal(after.adoptClientForRefresh(stale, "garbage"), undefined);
+    assert.equal(after.clientsStore.getClient(stale), undefined);
+
+    const adopted = after.adoptClientForRefresh(stale, tokens.refresh_token);
+    assert.equal(adopted.token_endpoint_auth_method, "none");
+    const refreshed = await after.exchangeRefreshToken(adopted, tokens.refresh_token);
+    assert.ok(refreshed.access_token);
+    // A registered client is never replaced.
+    const real = register(after, "https://claude.ai/api/mcp/auth_callback", "Claude");
+    assert.equal(after.adoptClientForRefresh(real.client_id, tokens.refresh_token), undefined);
+});
+
 test("refresh grant refreshes Freedcamp tokens and keeps the grant id", async () => {
     const p = newProvider();
     const client = register(p, "http://localhost:33418/callback", "Client");
