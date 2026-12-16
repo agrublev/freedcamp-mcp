@@ -264,6 +264,12 @@ test("a denial without state is matched by the flow cookie; a code without state
     assert.equal(url.searchParams.get("error"), "access_denied");
     assert.equal(url.searchParams.get("state"), "s");
 
+    // Freedcamp's page may send no Referer at all: the denial still reaches the client.
+    const quiet = await begin(p, client);
+    const noReferer = fakeRes({ cookie: cookieHeader(quiet), query: { error: "access_denied" } });
+    await p.handleCallback(noReferer.req, noReferer);
+    assert.equal(new URL(noReferer.location).searchParams.get("error"), "access_denied");
+
     // No cookie: nothing to match, so no redirect.
     await begin(p, client);
     const anonymous = fakeRes({ query: { error: "access_denied" } });

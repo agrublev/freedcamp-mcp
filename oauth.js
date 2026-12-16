@@ -549,10 +549,15 @@ export class FreedcampOAuthProvider {
         res.redirect(302, target.href);
     }
 
-    /** True when the request's Referer is Freedcamp's OAuth host or a subdomain of it. */
+    /**
+     * True when the request's Referer is Freedcamp's OAuth host or a subdomain
+     * of it. A request with no Referer also passes: Freedcamp's page may send
+     * none, and the user's client must still hear about a denial.
+     */
     _cameFromUpstream(req) {
+        if (!req.headers?.referer) return true;
         try {
-            const from = new URL(req.headers?.referer);
+            const from = new URL(req.headers.referer);
             const upstream = new URL(this._upstream.baseUrl);
             return (
                 from.protocol === upstream.protocol &&
