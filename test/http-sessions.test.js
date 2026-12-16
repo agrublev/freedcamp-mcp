@@ -85,3 +85,25 @@ test("active sessions survive, idle sessions are evicted and their handler dropp
     assert.equal(again.status, 200);
     assert.notEqual(again.headers.get("mcp-session-id"), sid);
 });
+
+test("HTTP sessions get the hosted tool set, whatever the account-tools env says", async () => {
+    const before = process.env.FREEDCAMP_ENABLE_ACCOUNT_TOOLS;
+    process.env.FREEDCAMP_ENABLE_ACCOUNT_TOOLS = "1";
+    try {
+        const init = await post(initialize);
+        assert.equal(init.status, 200);
+        const sid = init.headers.get("mcp-session-id");
+        const res = await post({ jsonrpc: "2.0", id: 2, method: "tools/list" }, sid);
+        assert.equal(res.status, 200);
+        const { tools } = (await res.json()).result;
+        const names = tools.map((x) => x.name);
+        assert.ok(names.includes("fc_fetch_tasks"));
+        assert.ok(!names.includes("fc_delete_account"), "account-admin tools stay hidden");
+        const upload = tools.find((x) => x.name === "fc_upload_file");
+        assert.ok(upload.inputSchema.properties.content_base64);
+        assert.equal(upload.inputSchema.properties.file_path, undefined, "no server-side paths");
+    } finally {
+        if (before === undefined) delete process.env.FREEDCAMP_ENABLE_ACCOUNT_TOOLS;
+        else process.env.FREEDCAMP_ENABLE_ACCOUNT_TOOLS = before;
+    }
+});

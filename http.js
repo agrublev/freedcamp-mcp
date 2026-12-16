@@ -4,11 +4,13 @@
 //   POST/GET/DELETE /mcp                     — MCP endpoint (bearer auth)
 //   /.well-known/oauth-authorization-server  — OAuth metadata
 //   /authorize, /token, /register            — OAuth flow endpoints
+//   GET /oauth/callback                      — return from Freedcamp's consent screen
 //
-// Each MCP client completes the OAuth flow (entering its own Freedcamp API
-// key/secret on the /authorize page). The resulting bearer token identifies
-// the user; buildServer is called once per user with a FreedcampHandler
-// created from their credentials.
+// Each MCP client completes the OAuth flow: /authorize sends the user to
+// Freedcamp's consent screen (the fc_mcp OAuth flow) and /oauth/callback
+// exchanges the result for Freedcamp tokens. The resulting bearer token
+// carries the user's Freedcamp access token; buildServer is called once per
+// sign-in with a FreedcampHandler that calls the API with it.
 
 import express from "express";
 import crypto from "crypto";
@@ -19,7 +21,8 @@ import {
 import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
-import { FreedcampOAuthProvider } from "./oauth.js";
+import { FreedcampOAuthProvider, OAUTH_CALLBACK_PATH } from "./oauth.js";
+import { FreedcampOAuthClient } from "./operations/fc-oauth.js";
 import { VERSION } from "./common/version.js";
 
 // Sessions with no request (and no open GET stream) for this long are closed.
@@ -39,7 +42,15 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
         process.env.MCP_PUBLIC_URL || `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}`
     ).replace(/\/$/, "");
 
+    // Freedcamp sends the user back here after the consent screen. The same
+    // string is used as redirect_uri in the authorize and token requests.
+    const callbackUrl = `${publicUrl}${OAUTH_CALLBACK_PATH}`;
     const provider = new FreedcampOAuthProvider({
+        upstream: new FreedcampOAuthClient({
+            redirectUri: callbackUrl,
+            baseUrl: process.env.FREEDCAMP_OAUTH_URL
+        }),
+        secureCookies: publicUrl.startsWith("https://"),
         tokenSecret: process.env.OAUTH_TOKEN_SECRET,
         allowedRedirectHosts: (process.env.OAUTH_ALLOWED_REDIRECT_HOSTS || "")
             .split(",")
@@ -73,10 +84,22 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
     app.all("/authorize", express.urlencoded({ extended: false }), async (req, res, next) => {
         const params = req.method === "POST" ? { ...req.query, ...req.body } : req.query;
         const { client_id: clientId, redirect_uri: redirectUri } = params;
-        if (typeof clientId === "string" && !(await provider.clientsStore.getClient(clientId))) {
+        // A client re-adopted at /token has no redirect URIs yet.
+        const known = typeof clientId === "string" && (await provider.clientsStore.getClient(clientId));
+        if (typeof clientId === "string" && (!known || !known.redirect_uris?.length)) {
             if (provider.adoptClient(clientId, redirectUri)) {
                 console.error(`[oauth] adopted unknown client_id ${clientId.slice(0, 24)}… for ${redirectUri}`);
             }
+        }
+        next();
+    });
+
+    // Same idea at /token for refresh: an adopted client is forgotten on
+    // restart, but its refresh token proves the client_id it was issued to.
+    app.post("/token", express.urlencoded({ extended: false }), async (req, res, next) => {
+        const { grant_type: grantType, client_id: clientId, refresh_token: refreshToken } = req.body || {};
+        if (grantType === "refresh_token" && typeof clientId === "string") {
+            provider.adoptClientForRefresh(clientId, refreshToken);
         }
         next();
     });
@@ -94,15 +117,30 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
         })
     );
 
+    // Return leg of the Freedcamp consent screen (code or error=access_denied).
+    app.get(OAUTH_CALLBACK_PATH, async (req, res) => {
+        try {
+            await provider.handleCallback(req, res);
+        } catch (error) {
+            console.error(`[oauth] callback failed: ${error?.message}`);
+            if (!res.headersSent) res.status(500).send("Sign-in failed. Start the connection again.");
+        }
+    });
+
     const bearerAuth = requireBearerAuth({
         verifier: provider,
         resourceMetadataUrl
     });
 
-    // Active MCP sessions: sessionId → { transport, server, token, lastActivity, openStreams }
+    // A session belongs to a sign-in, not to one bearer string: the grant id
+    // stays the same when the client refreshes its token. Legacy API-key
+    // tokens have no grant id and are never refreshed, so the token is used.
+    const ownerOf = (auth) => auth.extra?.grantId || auth.token;
+
+    // Active MCP sessions: sessionId → { transport, server, fc, owner, lastActivity, openStreams }
     const sessions = new Map();
 
-    // Map token → Set<sessionId> to track all sessions for a user
+    // Map owner → Set<sessionId> to track all sessions for a user
     const tokenSessions = new Map();
 
     // Counters since process start, logged with periodic stats.
@@ -123,7 +161,7 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
 
     const evictSession = (sid, reason) => {
         const session = sessions.get(sid);
-        if (!session || !forgetSession(sid, session.token)) return;
+        if (!session || !forgetSession(sid, session.owner)) return;
         counters[reason]++;
         session.transport.close().catch(() => {});
         session.server.close().catch(() => {});
@@ -166,6 +204,7 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
                     oauthClients: provider.clientCount(),
                     oauthAdoptedClients: provider.adoptedClientCount(),
                     pendingCodes: provider.pendingCodeCount(),
+                    pendingSignIns: provider.pendingAuthCount(),
                     oldestIdleS,
                     ...counters,
                     rssMB: Math.round(mem.rss / 1048576),
@@ -185,9 +224,42 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
         });
     };
 
-    const getHandler = async (token, auth) => {
-        const fc = handlerForToken(token);
-        if (!fc.apiKey) {
+    // Points the handler at the Freedcamp access token carried by this
+    // request's bearer token. After a refresh the client sends a newer token
+    // on the same session; an older token never replaces a newer one, unless
+    // Freedcamp rejected the one in use. Returns true when the token changed.
+    const applyAccessToken = (fc, auth) => {
+        const accessToken = auth.extra?.accessToken;
+        if (!accessToken || fc.accessToken === accessToken) return false;
+        if (
+            fc.accessToken &&
+            !provider.isUpstreamTokenDead(fc.accessToken) &&
+            (auth.expiresAt || 0) < (fc.accessTokenExpiresAt || 0)
+        ) {
+            return false;
+        }
+        fc.accessToken = accessToken;
+        fc.accessTokenExpiresAt = auth.expiresAt;
+        fc.onAccessTokenRejected = (rejected) => provider.markUpstreamTokenDead(rejected);
+        return true;
+    };
+
+    // Loads the session data that name-based tools read; shared by concurrent
+    // requests for the same sign-in. A failed load is not kept, so it is tried
+    // again on the next new session or token change.
+    const loadSession = async (fc) => {
+        if (!fc.ready) fc.ready = fc.initialize();
+        await fc.ready;
+        if (!fc.getSession()) fc.ready = null;
+    };
+
+    const getHandler = async (owner, auth) => {
+        const fc = handlerForToken(owner);
+        if (auth.extra?.accessToken) {
+            applyAccessToken(fc, auth);
+            await loadSession(fc);
+        } else if (!fc.apiKey) {
+            // Legacy bearer token that embeds an API key/secret.
             fc.apiKey = auth.extra?.apiKey;
             fc.apiSecret = auth.extra?.apiSecret;
             fc.sessionToken = null;
@@ -198,7 +270,7 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
     };
 
     app.post("/mcp", bearerAuth, async (req, res) => {
-        const token = req.auth.token;
+        const owner = ownerOf(req.auth);
         const sessionId = req.headers["mcp-session-id"];
         try {
             let session;
@@ -208,7 +280,7 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
             } else if (sessionId) {
                 session = sessions.get(sessionId);
                 // Verify that this session belongs to the authenticated token
-                if (session.token !== token) {
+                if (session.owner !== owner) {
                     res.status(403).json({
                         jsonrpc: "2.0",
                         error: {
@@ -221,25 +293,25 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
                 }
             } else if (!sessionId && isInitializeRequest(req.body)) {
                 // New initialization request
-                const fc = await getHandler(token, req.auth);
+                const fc = await getHandler(owner, req.auth);
                 const transport = new StreamableHTTPServerTransport({
                     sessionIdGenerator: () => crypto.randomUUID(),
                     enableJsonResponse: true,
                     onsessioninitialized: (sid) => {
                         counters.created++;
-                        sessions.set(sid, { transport, server, token, lastActivity: Date.now(), openStreams: 0 });
-                        let sids = tokenSessions.get(token);
+                        sessions.set(sid, { transport, server, fc, owner, lastActivity: Date.now(), openStreams: 0 });
+                        let sids = tokenSessions.get(owner);
                         if (!sids) {
                             sids = new Set();
-                            tokenSessions.set(token, sids);
+                            tokenSessions.set(owner, sids);
                         }
                         sids.add(sid);
                     },
                     onsessionclosed: (sid) => {
-                        if (forgetSession(sid, token)) counters.closedByClient++;
+                        if (forgetSession(sid, owner)) counters.closedByClient++;
                     }
                 });
-                const server = buildServer(fc);
+                const server = buildServer(fc, { hosted: true });
                 await server.connect(transport);
                 await transport.handleRequest(req, res, req.body);
                 return;
@@ -256,9 +328,13 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
             }
 
             touch(session);
+            if (applyAccessToken(session.fc, req.auth) && !session.fc.getSession()) {
+                await loadSession(session.fc);
+            }
             await session.transport.handleRequest(req, res, req.body);
         } catch (error) {
-            console.error("[http] MCP request failed:", error);
+            // Message only: a full axios error carries the Authorization header.
+            console.error(`[http] MCP request failed: ${error?.message}`);
             if (!res.headersSent) {
                 res.status(500).json({ error: "internal_error", message: error.message });
             }
@@ -266,7 +342,7 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
     });
 
     app.get("/mcp", bearerAuth, async (req, res) => {
-        const token = req.auth.token;
+        const owner = ownerOf(req.auth);
         const sessionId = req.headers["mcp-session-id"];
         if (!sessionId) {
             res.status(400).send("Missing session ID");
@@ -274,7 +350,7 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
         }
         const session = sessions.get(sessionId);
         if (!session) return unknownSession(res);
-        if (session.token !== token) {
+        if (session.owner !== owner) {
             res.status(403).send("Session belongs to a different user");
             return;
         }
@@ -289,7 +365,7 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
     });
 
     app.delete("/mcp", bearerAuth, async (req, res) => {
-        const token = req.auth.token;
+        const owner = ownerOf(req.auth);
         const sessionId = req.headers["mcp-session-id"];
         if (!sessionId) {
             res.status(400).send("Missing session ID");
@@ -297,7 +373,7 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
         }
         const session = sessions.get(sessionId);
         if (!session) return unknownSession(res);
-        if (session.token !== token) {
+        if (session.owner !== owner) {
             res.status(403).send("Session belongs to a different user");
             return;
         }
@@ -312,6 +388,7 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
             console.error(`  MCP endpoint:      ${publicUrl}/mcp`);
             console.error(`  OAuth metadata:    ${publicUrl}/.well-known/oauth-authorization-server`);
             console.error(`  Authorization URL: ${publicUrl}/authorize`);
+            console.error(`  Freedcamp callback: ${callbackUrl}`);
             resolve(listener);
         });
         listener.on("error", reject);

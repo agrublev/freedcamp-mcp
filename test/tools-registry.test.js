@@ -138,6 +138,76 @@ describe("aliasing", () => {
         assert.deepEqual(req.body, { title: "Named", project_id: "77" });
     });
 
+    test("fc_add_item_by_names creates discussions and issues too", async () => {
+        const routes = { Discussions: "/discussions", "Issue Tracker": "/issues" };
+        for (const [app_name, path] of Object.entries(routes)) {
+            api.reset();
+            await mcp.call("fc_add_item_by_names", { project_name: "Website", app_name, title: "Named" });
+            const posts = api.requests.filter((r) => r.method === "POST");
+            assert.deepEqual(posts.map((r) => r.path), [path], app_name);
+            assert.deepEqual(posts[0].body, { title: "Named", project_id: "77" }, app_name);
+        }
+    });
+
+    test("fc_add_item_by_names: due_date is needed for milestones and sent where an app takes one", async () => {
+        const add = (app_name, due_date) =>
+            mcp.callRaw("fc_add_item_by_names", {
+                project_name: "Website",
+                app_name,
+                title: "Named",
+                ...(due_date ? { due_date } : {})
+            });
+        const routes = { Milestones: "/milestones", Tasks: "/tasks", "Issue Tracker": "/issues" };
+        for (const [app_name, path] of Object.entries(routes)) {
+            api.reset();
+            assert.ok(!(await add(app_name, "2027-01-15")).isError, app_name);
+            const posts = api.requests.filter((r) => r.method === "POST");
+            assert.deepEqual(posts.map((r) => r.path), [path], app_name);
+            assert.deepEqual(
+                posts[0].body,
+                { title: "Named", project_id: "77", due_date: "2027-01-15" },
+                app_name
+            );
+        }
+
+        api.reset();
+        const missing = await add("Milestones");
+        assert.equal(missing.isError, true);
+        assert.match(missing.content[0].text, /Milestones need a due_date/);
+        const extra = await add("Discussions", "2027-01-15");
+        assert.equal(extra.isError, true);
+        assert.match(extra.content[0].text, /Discussions do not take a due_date/);
+        assert.equal(api.requests.length, 0);
+    });
+
+    test("fc_add_item_by_names matches the app name whatever its case", async () => {
+        api.reset();
+        await mcp.call("fc_add_item_by_names", {
+            project_name: "Website",
+            app_name: "issue tracker",
+            title: "Named"
+        });
+        assert.equal(api.requestsFor("POST", "/issues").length, 1);
+    });
+
+    test("fc_add_item_by_names with an unknown app name → clean error, not a task", async () => {
+        api.reset();
+        for (const app_name of ["Issues", "Taks", ""]) {
+            const result = await mcp.callRaw("fc_add_item_by_names", {
+                project_name: "Website",
+                app_name,
+                title: "X"
+            });
+            assert.equal(result.isError, true, app_name);
+            assert.match(
+                result.content[0].text,
+                /Use one of: Tasks, Discussions, Milestones, Issue Tracker/,
+                app_name
+            );
+        }
+        assert.equal(api.requests.length, 0);
+    });
+
     test("fc_add_item_by_names with an unknown project → clean error, no request", async () => {
         api.reset();
         const result = await mcp.callRaw("fc_add_item_by_names", {
@@ -159,6 +229,7 @@ describe("aliasing", () => {
         });
         assert.equal(result.isError, true);
         assert.match(result.content[0].text, /does not yet support the "Wikis" app/);
+        assert.match(result.content[0].text, /Use one of: Tasks, Discussions, Milestones, Issue Tracker/);
         assert.equal(api.requests.length, 0);
     });
 
@@ -203,13 +274,49 @@ describe("notifications window", () => {
     });
 });
 
+describe("session data for name-based tools", () => {
+    const sessionLoads = () => api.requestsFor("GET", "/sessions/current").length;
+
+    test("a failed session load is retried on the next call; an outage is an error", async () => {
+        api.reset();
+        // initialize: false = the state after a failed load at startup.
+        const cold = await startMcp({ apiBaseUrl: api.url, initialize: false });
+        try {
+            api.setHandler((info) =>
+                info.path === "/sessions/current" ? { status: 503, body: { msg: "down" } } : undefined
+            );
+            const failed = await cold.callRaw("fc_get_groups_projects");
+            assert.equal(failed.isError, true, "an outage must not look like an empty account");
+            assert.match(failed.content[0].text, /\/sessions\/current failed \(HTTP 503\)/);
+            const add = await cold.callRaw("fc_add_item_by_names", {
+                project_name: "Website",
+                app_name: "Tasks",
+                title: "x"
+            });
+            assert.equal(add.isError, true);
+            assert.match(add.content[0].text, /\/sessions\/current failed/);
+            assert.equal(api.requestsFor("POST", "/tasks").length, 0);
+
+            api.setHandler(null);
+            const loaded = await cold.call("fc_get_groups_projects");
+            assert.equal(loaded.structuredContent.groups[0].name, "Acme");
+            const loads = sessionLoads();
+            await cold.call("fc_get_groups_projects");
+            assert.equal(sessionLoads(), loads, "a loaded session is reused");
+        } finally {
+            api.reset();
+            await cold.close();
+        }
+    });
+});
+
 describe("registry quality", () => {
     test("every tool has a name, description, and inputSchema object", () => {
         for (const tool of toolList) {
             assert.equal(typeof tool.name, "string", `${tool.name}: name`);
             assert.ok(tool.description?.length, `${tool.name}: description`);
             assert.equal(tool.inputSchema.type, "object", `${tool.name}: inputSchema must be an object type`);
-            assert.equal(tool.annotations?.openWorldHint, true, `${tool.name}: openWorldHint`);
+            assert.equal(typeof tool.annotations?.openWorldHint, "boolean", `${tool.name}: openWorldHint`);
         }
     });
 
@@ -247,7 +354,7 @@ describe("registry quality", () => {
     test("annotations: fetch/get/validate are readOnly, delete are destructive", () => {
         for (const tool of toolList) {
             const a = tool.annotations;
-            if (/^fc_(fetch|get|validate)_/.test(tool.name)) {
+            if (/^fc_(fetch|get|validate|search)_/.test(tool.name)) {
                 assert.equal(a.readOnlyHint, true, tool.name);
                 assert.equal(a.destructiveHint, false, tool.name);
             }
@@ -259,6 +366,29 @@ describe("registry quality", () => {
                 assert.equal(a.destructiveHint, true, tool.name);
                 assert.equal(a.readOnlyHint, false, tool.name);
             }
+        }
+    });
+
+    test("annotations: creates only add, so they are not destructive", () => {
+        for (const tool of toolList) {
+            if (!/^fc_add_/.test(tool.name)) continue;
+            // A new wiki version replaces the text readers see.
+            const expected = tool.name === "fc_add_wiki_version";
+            assert.equal(tool.annotations.destructiveHint, expected, tool.name);
+        }
+    });
+
+    test("annotations: edits and updates are idempotent, except those that add a record", () => {
+        for (const tool of toolList) {
+            if (!/^fc_(edit|update)_/.test(tool.name)) continue;
+            // fc_edit_wiki with f_new_version adds a version on every call.
+            const expected = tool.name !== "fc_edit_wiki";
+            assert.equal(tool.annotations.idempotentHint, expected, tool.name);
+            assert.equal(tool.annotations.destructiveHint, true, tool.name);
+        }
+        const hints = (name) => toolList.find((t) => t.name === name).annotations;
+        for (const name of ["fc_batch_edit_tasks", "fc_time_action", "fc_add_task"]) {
+            assert.equal(hints(name).idempotentHint, false, name);
         }
     });
 

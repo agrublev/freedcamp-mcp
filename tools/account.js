@@ -275,16 +275,25 @@ export const accountTools = [
             "instead of calling it again or falling back to fc_fetch_projects/fc_fetch_groups.",
         schema: helpers.GetGroupsProjectsSchema,
         outputSchema: helpers.GroupsProjectsOutputSchema,
-        handler: (fc) => helpers.getGroupsAndProjects(fc.getSession())
+        handler: async (fc) => helpers.getGroupsAndProjects(await fc.ensureSession())
     },
     {
         name: "fc_add_item_by_names",
         description:
-            "Add an item (e.g. a task) by naming the project and app instead of using IDs. " +
-            "Only sets the title; use fc_add_task for full details.",
+            "Create a task, discussion, milestone or issue by project name and app name " +
+            "(Tasks, Discussions, Milestones, Issue Tracker). Sets the title and, where " +
+            "given, due_date (required for Milestones); use fc_add_task, fc_add_discussion, " +
+            "fc_add_milestone or fc_add_issue for full details.",
         schema: helpers.AddItemByNamesSchema,
-        handler: (fc, { project_name, app_name, title }) =>
-            helpers.addItemByNames({ fc, session: fc.getSession(), title, project_name, app_name })
+        handler: async (fc, { project_name, app_name, title, due_date }) =>
+            helpers.addItemByNames({
+                fc,
+                session: await fc.ensureSession(),
+                title,
+                project_name,
+                app_name,
+                due_date
+            })
     },
     {
         name: "fc_add_comment_by_names",

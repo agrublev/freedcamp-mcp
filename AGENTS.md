@@ -29,7 +29,7 @@ FREEDCAMP_API_SECRET=...
 
 Server exits immediately if either is missing (in the default `stdio` mode).
 In `http` mode (`MCP_TRANSPORT=http`) these are not required — each user
-authorizes with their own Freedcamp API key/secret via OAuth.
+signs in on Freedcamp's consent screen (the `fc_mcp` OAuth flow).
 
 ## Architecture
 
@@ -43,7 +43,10 @@ tools/
   account.js             # tool defs: users, notifications, files, misc, name-based helpers
 http.js                  # Streamable HTTP transport + OAuth router (MCP_TRANSPORT=http)
 oauth.js                 # FreedcampOAuthProvider — OAuthServerProvider whose /authorize
-                         # page collects + verifies Freedcamp API key/secret
+                         # redirects to Freedcamp's consent screen (fc_mcp); handles
+                         # /oauth/callback and token refresh
+common/oauth-pages.js    # HTML for the sign-in confirmation and error pages
+operations/fc-oauth.js   # FreedcampOAuthClient — authorize URL, code exchange, refresh
 operations/
   fc-handler.js          # FreedcampHandler core — auth, axios client, request(), session mgmt
   handler/*.js           # API methods per domain, mixed into FreedcampHandler.prototype
@@ -76,12 +79,12 @@ scripts/
 1. `index.js` picks a transport from `MCP_TRANSPORT` (`stdio` default, `http` for OAuth).
 2. stdio: builds one `FreedcampHandler` from env credentials and one MCP server.
    http: `http.js` runs `mcpAuthRouter` (OAuth endpoints) + a bearer-authed `/mcp`.
-   Each bearer token maps to a lazily created `FreedcampHandler` (from the
-   credentials the user entered on the OAuth page) and its own MCP server via
+   Each sign-in maps to a lazily created `FreedcampHandler` (using the Freedcamp
+   access token carried inside the bearer token) and its own MCP server via
    `buildServer(fc)`, so one process serves many Freedcamp accounts.
 3. Registers ~75 tools (CRUD for tasks, lists, comments, events, discussions, issues, milestones, times, wikis, projects, CRM, users, notifications, misc)
 4. Each `CallTool` request: parse args with the tool's Zod schema -> call the matching `fc.*` method -> return JSON
-5. Auth: HMAC-SHA1 signature on every request (apiKey + timestamp hashed with apiSecret). Session token auth as fallback with auto-refresh on 401. In http mode the per-user key/secret come from the OAuth token.
+5. Auth: HMAC-SHA1 signature on every request (apiKey + timestamp hashed with apiSecret). Session token auth as fallback with auto-refresh on 401. In http mode requests use `Authorization: Bearer <Freedcamp access token>` + `X-APP-VERSION: fc_mcp_<version>` instead; Freedcamp tokens are refreshed only in the MCP refresh grant (`oauth.js`).
 
 ### Key patterns
 
@@ -111,7 +114,8 @@ scripts/
 - Keep it JS-only. No TypeScript, no transpilation step.
 - All API access goes through `FreedcampHandler` — tool handlers never call axios directly.
 - Adding a new tool: add Zod schema in `operations/<entity>.js`, add a `{ name, description, schema, handler }` entry in the matching `tools/*.js` file, add the API method in `operations/handler/<entity>.js`, and add a row to `test/tools-coverage.data.js`. Descriptions should say when to use the tool and which tool provides the IDs it needs.
-- Account-admin tools (`restricted: true`) are hidden unless `FREEDCAMP_ENABLE_ACCOUNT_TOOLS=1`.
+- Account-admin tools (`restricted: true`) are hidden unless `FREEDCAMP_ENABLE_ACCOUNT_TOOLS=1`. In `http` mode they are always hidden, whatever the env var says.
+- `http` mode builds servers with `{ hosted: true }`: `tools/hosted.js` (`forHostedClient`) removes `file_path` and password inputs and trims `fc_fetch_current_session`. stdio keeps the full inputs and its own instructions text.
 - `ok()` (`common/tool-result.js`) drops duplicate fields (`description_processed`, `thumb_url`) from structuredContent, adds `meta.next_offset` when `meta.has_more` is true, and caps the text block at `FREEDCAMP_MCP_CHARACTER_LIMIT` (25000). Clients like claude.ai show structuredContent, so cut size in the data (`common/slim.js`), not just the text.
 - Freedcamp has no search or parent-task filter: `fc_search_items` and `fc_fetch_subtasks` page through list endpoints (bounded by `max_scan`).
 - Version lives in two places: `package.json` and `common/version.js` — always use `scripts/release.js` to bump both.

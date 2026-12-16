@@ -36,17 +36,33 @@ export function selectTools({ accountTools = accountToolsEnabledFromEnv() } = {}
 }
 
 // ── Annotations ────────────────────────────────────────────────────────────
-// Derived from the naming convention: fc_fetch_*/fc_get_*/fc_validate_* only
-// read; fc_delete_* (plus fc_leave_project and fc_set_project_app, which can
-// switch an app off) are destructive; reads, deletes and edits/updates are
-// idempotent. Every tool calls the external API.
+// Classify by possible effects. An API request within a private workspace
+// is bounded. Public wiki content and invitations to arbitrary addresses are not.
+const openWorld = new Set([
+    "fc_add_project", "fc_add_wiki", "fc_edit_wiki", "fc_add_wiki_version",
+    "fc_delete_wiki", "fc_validate_email", "fc_register_user", "fc_request_password_reset"
+]);
+// Not edits or deletes by name, but they replace or remove something.
+// Creates (fc_add_*) only add, so they are not destructive. The exception is
+// fc_add_wiki_version: it replaces the text readers see.
+const irreversible = new Set([
+    "fc_leave_project", "fc_set_project_app", "fc_batch_edit_tasks", "fc_respond_invitation",
+    "fc_upload_avatar", "fc_time_action", "fc_add_wiki_version", "fc_register_user",
+    "fc_request_password_reset", "fc_apply_password_reset"
+]);
+// Edits that add a record on each call: fc_edit_wiki with f_new_version.
+const notIdempotent = new Set(["fc_edit_wiki"]);
+
 /** @param {string} name */
 export function inferAnnotations(name) {
-    const readOnlyHint = /^fc_(fetch|get|validate)_/.test(name);
-    const destructiveHint =
-        /^fc_delete_/.test(name) || name === "fc_leave_project" || name === "fc_set_project_app";
-    const idempotentHint = readOnlyHint || destructiveHint || /^fc_(edit|update)_/.test(name);
-    return { readOnlyHint, destructiveHint, idempotentHint, openWorldHint: true };
+    const readOnlyHint = /^fc_(fetch|get|validate|search)_/.test(name);
+    const destructiveHint = !readOnlyHint &&
+        (/^fc_(delete|edit|update)_/.test(name) || irreversible.has(name));
+    // Setting fields to given values, or deleting, is safe to repeat.
+    const idempotentHint = readOnlyHint ||
+        (/^fc_(delete|edit|update)_/.test(name) && !notIdempotent.has(name)) ||
+        name === "fc_set_project_app";
+    return { readOnlyHint, destructiveHint, idempotentHint, openWorldHint: openWorld.has(name) };
 }
 
 // ── Titles ─────────────────────────────────────────────────────────────────
