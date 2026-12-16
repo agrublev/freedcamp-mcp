@@ -295,6 +295,38 @@ test("another sign-in cannot use this session", async () => {
     assert.equal(res.status, 403);
 });
 
+test("a session load that fails at connect is tried again on the next new session", async () => {
+    const { consentUrl, cookie } = await startAuthorize(client);
+    const back = await callback({ code: "fc-code-1", state: consentUrl.searchParams.get("state") }, cookie);
+    const code = new URL(back.headers.get("location")).searchParams.get("code");
+    const fresh = await (
+        await tokenRequest({
+            grant_type: "authorization_code",
+            client_id: client.client_id,
+            code,
+            code_verifier: verifier,
+            redirect_uri: CLIENT_REDIRECT
+        })
+    ).json();
+    const sessionLoads = () => api.requestsFor("GET", "/sessions/current").length;
+    const start = sessionLoads();
+    try {
+        api.setHandler((info) =>
+            info.path === "/sessions/current" ? { status: 503, body: { msg: "down" } } : undefined
+        );
+        // Not fatal: the client still connects.
+        assert.equal((await mcp(fresh.access_token, initialize)).status, 200);
+        assert.equal(sessionLoads(), start + 1);
+    } finally {
+        api.setHandler(null);
+    }
+    assert.equal((await mcp(fresh.access_token, initialize)).status, 200);
+    assert.equal(sessionLoads(), start + 2, "the failed load is not kept");
+    // Once loaded it is shared by later sessions of the same sign-in.
+    assert.equal((await mcp(fresh.access_token, initialize)).status, 200);
+    assert.equal(sessionLoads(), start + 2);
+});
+
 test("denying on Freedcamp's screen returns access_denied to the MCP client", async () => {
     const before = fcOauth.requests.length;
     const { consentUrl, cookie } = await startAuthorize(client);

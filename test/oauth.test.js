@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FreedcampOAuthProvider } from "../oauth.js";
+import { FreedcampOAuthClient } from "../operations/fc-oauth.js";
 
 const CALLBACK = "https://mcp.test/oauth/callback";
 
@@ -334,6 +335,69 @@ test("refresh failures: rejected grant is invalid_grant, outage is server_error"
     await assert.rejects(p.exchangeRefreshToken(other, tokens.refresh_token), { errorCode: "invalid_grant" });
     await assert.rejects(p.exchangeRefreshToken(client, tokens.access_token), { errorCode: "invalid_grant" });
     await assert.rejects(p.exchangeRefreshToken(client, "garbage"), { errorCode: "invalid_grant" });
+});
+
+test("token endpoint: only HTTP 400/401 mean a rejected grant; other failures are temporary", async () => {
+    const rejectedFor = async (status) => {
+        const upstream = new FreedcampOAuthClient({
+            redirectUri: CALLBACK,
+            fetchImpl: async () => ({ ok: false, status, json: async () => ({ error: "x" }) })
+        });
+        const error = await upstream.refresh("fc-rt-1").then(
+            () => assert.fail("refresh should fail"),
+            (e) => e
+        );
+        assert.equal(error.status, status);
+        return error.rejected;
+    };
+    for (const status of [400, 401]) assert.equal(await rejectedFor(status), true, `HTTP ${status}`);
+    // Rate limits, timeouts and proxy errors must not sign the user out.
+    for (const status of [403, 408, 429, 500, 503]) {
+        assert.equal(await rejectedFor(status), false, `HTTP ${status}`);
+    }
+});
+
+test("a full sign-in queue turns new sign-ins away and keeps the ones in progress", async () => {
+    const p = newProvider();
+    const client = register(p, "http://localhost:33418/callback", "Client");
+    const first = await begin(p, client);
+    const firstState = new URL(first.location).searchParams.get("state");
+    const filler = (expiresAt) => ({ clientId: "x", cookieName: "none", nonceHash: "", expiresAt });
+    for (let i = 0; p.pendingAuthCount() < 5000; i++) {
+        p._pendingAuths.set(`filler-${i}`, filler(Date.now() + 60_000));
+    }
+
+    await assert.rejects(begin(p, client), { errorCode: "temporarily_unavailable" });
+    assert.equal(p.pendingAuthCount(), 5000);
+    assert.ok(p._pendingAuths.has(firstState), "the oldest sign-in in progress is kept");
+
+    // Expired entries make room again.
+    p._pendingAuths.set("filler-0", filler(Date.now() - 1));
+    assert.equal((await begin(p, client)).statusCode, 302);
+    assert.ok(p._pendingAuths.has(firstState));
+});
+
+test("a rejected-token mark expires, and a refresh that returns the same token clears it", async (t) => {
+    const upstream = stubUpstream({
+        // Freedcamp does not rotate the access token here.
+        refresh: async () => ({ accessToken: "fc-at-1", refreshToken: "fc-rt-2", expiresIn: 3600 })
+    });
+    const p = newProvider({ upstream });
+    const client = register(p, "http://localhost:33418/callback", "Client");
+    const tokens = await tokensFor(p, client);
+
+    p.markUpstreamTokenDead("fc-at-1");
+    await assert.rejects(p.verifyAccessToken(tokens.access_token), /expired or was revoked/);
+    const refreshed = await p.exchangeRefreshToken(client, tokens.refresh_token);
+    assert.equal((await p.verifyAccessToken(refreshed.access_token)).extra.accessToken, "fc-at-1");
+
+    // A single false 401 must not lock the token out until it expires.
+    p.markUpstreamTokenDead("fc-at-1");
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    t.mock.timers.tick(9 * 60 * 1000);
+    await assert.rejects(p.verifyAccessToken(tokens.access_token), /expired or was revoked/);
+    t.mock.timers.tick(2 * 60 * 1000);
+    assert.equal((await p.verifyAccessToken(tokens.access_token)).extra.accessToken, "fc-at-1");
 });
 
 test("access token verification: token types, legacy tokens and rejected Freedcamp tokens", async () => {
