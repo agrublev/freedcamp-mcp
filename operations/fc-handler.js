@@ -98,10 +98,11 @@ class FreedcampHandler {
                 // on a newer token.
                 config.__bearer = this.accessToken;
                 config.headers = {
+                    // Freedcamp requires a value containing "fc_mcp"; a value
+                    // the caller set (e.g. /installs) is kept as is.
+                    "X-APP-VERSION": `fc_mcp_${VERSION}`,
                     ...(config.headers || {}),
                     Authorization: `Bearer ${this.accessToken}`,
-                    // Freedcamp requires a value containing "fc_mcp".
-                    "X-APP-VERSION": `fc_mcp_${VERSION}`,
                     ...contentType,
                     Accept: "application/json"
                 };
@@ -190,20 +191,20 @@ class FreedcampHandler {
     }
 
     /**
-     * After a 401 in Bearer mode, asks /sessions/current whether the token is
-     * still accepted. Only a second 401 there counts as a rejected token.
+     * After a 401 in Bearer mode, asks a second endpoint whether the token is
+     * still accepted (/sessions/current, or /users/current when the 401 came
+     * from /sessions/current). Only a second 401 counts as a rejected token.
      */
     async _reportRejectedToken(cfg) {
         if (cfg.__authProbe || typeof this.onAccessTokenRejected !== "function") return;
         const token = cfg.__bearer;
-        if (cfg.url !== "/sessions/current") {
-            if (token !== this.accessToken) return;
-            try {
-                await this.client.get("/sessions/current", { __authProbe: true });
-                return; // token works — the 401 was specific to that endpoint
-            } catch (probeError) {
-                if (probeError.response?.status !== 401) return;
-            }
+        if (token !== this.accessToken) return;
+        const probeUrl = cfg.url === "/sessions/current" ? "/users/current" : "/sessions/current";
+        try {
+            await this.client.get(probeUrl, { __authProbe: true });
+            return; // token works — the 401 was specific to that endpoint
+        } catch (probeError) {
+            if (probeError.response?.status !== 401) return;
         }
         this.onAccessTokenRejected(token);
     }
