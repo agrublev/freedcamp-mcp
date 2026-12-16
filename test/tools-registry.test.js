@@ -203,6 +203,42 @@ describe("notifications window", () => {
     });
 });
 
+describe("session data for name-based tools", () => {
+    const sessionLoads = () => api.requestsFor("GET", "/sessions/current").length;
+
+    test("a failed session load is retried on the next call; an outage is an error", async () => {
+        api.reset();
+        // initialize: false = the state after a failed load at startup.
+        const cold = await startMcp({ apiBaseUrl: api.url, initialize: false });
+        try {
+            api.setHandler((info) =>
+                info.path === "/sessions/current" ? { status: 503, body: { msg: "down" } } : undefined
+            );
+            const failed = await cold.callRaw("fc_get_groups_projects");
+            assert.equal(failed.isError, true, "an outage must not look like an empty account");
+            assert.match(failed.content[0].text, /\/sessions\/current failed \(HTTP 503\)/);
+            const add = await cold.callRaw("fc_add_item_by_names", {
+                project_name: "Website",
+                app_name: "Tasks",
+                title: "x"
+            });
+            assert.equal(add.isError, true);
+            assert.match(add.content[0].text, /\/sessions\/current failed/);
+            assert.equal(api.requestsFor("POST", "/tasks").length, 0);
+
+            api.setHandler(null);
+            const loaded = await cold.call("fc_get_groups_projects");
+            assert.equal(loaded.structuredContent.groups[0].name, "Acme");
+            const loads = sessionLoads();
+            await cold.call("fc_get_groups_projects");
+            assert.equal(sessionLoads(), loads, "a loaded session is reused");
+        } finally {
+            api.reset();
+            await cold.close();
+        }
+    });
+});
+
 describe("registry quality", () => {
     test("every tool has a name, description, and inputSchema object", () => {
         for (const tool of toolList) {

@@ -8,11 +8,12 @@ import path from "node:path";
 // ── Real end-to-end over stdio: the production boot path ────────────────────
 // Spawns `node index.js` exactly the way MCP clients (Claude Desktop, etc.)
 // do, with dummy credentials. initialize() fails against the real API
-// non-fatally (HMAC fallback), then listTools + a session-only tool must work.
+// non-fatally (HMAC fallback), then listTools works and a session-only tool
+// answers with a clear error.
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-test("server boots over stdio, lists its tools, and serves a session-only call", { timeout: 20_000 }, async () => {
+test("server boots over stdio, lists its tools, and answers a session-only call", { timeout: 20_000 }, async () => {
     const transport = new StdioClientTransport({
         command: process.execPath, // the same node running the tests
         args: [path.join(root, "index.js")],
@@ -30,10 +31,11 @@ test("server boots over stdio, lists its tools, and serves a session-only call",
         const tools = await client.listTools();
         assert.equal(tools.tools.length >= 95, true, `expected the full registry, got ${tools.tools.length}`);
 
-        // Session-only helper: works with an empty session (no API call needed).
+        // Session-only helper: with no session it loads one, and bad credentials
+        // are reported as an error, not as an account with no groups.
         const result = await client.callTool({ name: "fc_get_groups_projects", arguments: {} });
-        assert.ok(!result.isError);
-        assert.deepEqual(result.structuredContent, { groups: [] });
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, /\/sessions\/current failed/);
     } finally {
         await client.close().catch(() => {});
     }

@@ -275,7 +275,7 @@ export const accountTools = [
             "instead of calling it again or falling back to fc_fetch_projects/fc_fetch_groups.",
         schema: helpers.GetGroupsProjectsSchema,
         outputSchema: helpers.GroupsProjectsOutputSchema,
-        handler: (fc) => helpers.getGroupsAndProjects(fc.getSession())
+        handler: async (fc) => helpers.getGroupsAndProjects(await fc.ensureSession())
     },
     {
         name: "fc_add_item_by_names",
@@ -283,8 +283,14 @@ export const accountTools = [
             "Create a task by project name. Only the Tasks app is supported. " +
             "Only sets the title; use fc_add_task for full details.",
         schema: helpers.AddItemByNamesSchema,
-        handler: (fc, { project_name, app_name, title }) =>
-            helpers.addItemByNames({ fc, session: fc.getSession(), title, project_name, app_name })
+        handler: async (fc, { project_name, app_name, title }) =>
+            helpers.addItemByNames({
+                fc,
+                session: await fc.ensureSession(),
+                title,
+                project_name,
+                app_name
+            })
     },
     {
         name: "fc_add_comment_by_names",

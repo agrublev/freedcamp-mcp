@@ -272,6 +272,23 @@ class FreedcampHandler {
         return this.sessionData;
     }
 
+    /**
+     * Session data for the name-based tools. The load at startup is allowed to
+     * fail, so when there is none this loads it again. A second failure is
+     * thrown, so an outage never reads as "no groups or projects".
+     * @returns {Promise<object>}
+     */
+    async ensureSession() {
+        if (this.sessionData) return this.sessionData;
+        try {
+            await this.fetchSession();
+        } catch (error) {
+            throw new Error(this._describeError("GET", "/sessions/current", error));
+        }
+        if (!this.sessionData) throw new Error("Freedcamp returned no session data");
+        return this.sessionData;
+    }
+
     async refreshSession() {
         await this.fetchSession();
         return this.sessionData;

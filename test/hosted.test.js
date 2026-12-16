@@ -116,7 +116,9 @@ test("current session returns only directory data for hosted requests", async (t
 
 test("name-only task creation stops for duplicate project names", async (t) => {
     const { raw } = await connect(t, {
-        getSession: () => ({ projects: [...DEFAULT_SESSION.projects, ...DEFAULT_SESSION.projects] })
+        ensureSession: async () => ({
+            projects: [...DEFAULT_SESSION.projects, ...DEFAULT_SESSION.projects]
+        })
     });
     const r = await raw("fc_add_item_by_names", {
         app_name: "Tasks",
