@@ -108,6 +108,9 @@ export class FreedcampOAuthProvider {
         this._encryptionKey = null;
         this._upstream = upstream || null;
         this._secureCookies = Boolean(secureCookies);
+        // __Host- cookies cannot be set from another subdomain; browsers only
+        // accept the prefix on Secure cookies.
+        this._confirmCookie = (this._secureCookies ? "__Host-" : "") + CONFIRM_COOKIE;
         // Sign-ins waiting on Freedcamp's consent screen: upstream state →
         // { clientId, codeChallenge, redirectUri, state, resource, scopes,
         //   cookieName, nonceHash, expiresAt }
@@ -343,7 +346,7 @@ export class FreedcampOAuthProvider {
         }
         // Every client is confirmed here first: Freedcamp sees one static
         // client (fc_mcp) and may not ask again for a repeat authorization.
-        if (!this._isConfirmed(res.req)) {
+        if (!this._isConfirmed(res.req, client, redirectUri)) {
             return this._renderConfirm(client, params, res);
         }
         this._redirectToFreedcamp(client, params, res);
@@ -370,21 +373,35 @@ export class FreedcampOAuthProvider {
      * SameSite=Strict cookie, so another site cannot skip the page by
      * auto-submitting the form.
      */
-    _isConfirmed(req) {
+    _isConfirmed(req, client, redirectUri) {
         if (req.method !== "POST") return false;
         const submitted = req.body?.confirm;
-        const cookie = parseCookies(req.headers?.cookie)[CONFIRM_COOKIE];
+        const cookie = parseCookies(req.headers?.cookie)[this._confirmCookie];
         if (typeof submitted !== "string" || !COOKIE_VALUE.test(submitted)) return false;
-        return matchesHash(cookie, sha256(submitted));
+        if (typeof cookie !== "string" || !COOKIE_VALUE.test(cookie)) return false;
+        return matchesHash(submitted, sha256(this._confirmToken(cookie, client, redirectUri)));
+    }
+
+    /**
+     * The form token for one browser (its cookie secret), client and redirect
+     * destination. Keyed with the server secret, so a planted cookie does not
+     * let anyone compute it, and a token for one client is no use for another.
+     */
+    _confirmToken(cookieSecret, client, redirectUri) {
+        return crypto
+            .createHmac("sha256", this._key())
+            .update(`confirm\n${cookieSecret}\n${client.client_id}\n${redirectUri}`)
+            .digest("base64url");
     }
 
     _renderConfirm(client, params, res) {
         const { state, redirectUri, codeChallenge, scopes = [], resource } = params;
-        const existing = parseCookies(res.req.headers?.cookie)[CONFIRM_COOKIE];
-        const confirm = COOKIE_VALUE.test(existing || "") ? existing : randomToken();
+        const existing = parseCookies(res.req.headers?.cookie)[this._confirmCookie];
+        const cookieSecret = COOKIE_VALUE.test(existing || "") ? existing : randomToken();
+        const confirm = this._confirmToken(cookieSecret, client, redirectUri);
         res.append(
             "Set-Cookie",
-            this._cookie(CONFIRM_COOKIE, confirm, {
+            this._cookie(this._confirmCookie, cookieSecret, {
                 sameSite: "Strict",
                 maxAgeS: PENDING_AUTH_TTL_MS / 1000
             })
@@ -532,10 +549,15 @@ export class FreedcampOAuthProvider {
         res.redirect(302, target.href);
     }
 
-    /** True when the request's Referer is Freedcamp's OAuth origin. */
+    /** True when the request's Referer is Freedcamp's OAuth host or a subdomain of it. */
     _cameFromUpstream(req) {
         try {
-            return new URL(req.headers?.referer).origin === new URL(this._upstream.baseUrl).origin;
+            const from = new URL(req.headers?.referer);
+            const upstream = new URL(this._upstream.baseUrl);
+            return (
+                from.protocol === upstream.protocol &&
+                (from.host === upstream.host || from.hostname.endsWith(`.${upstream.hostname}`))
+            );
         } catch {
             return false;
         }

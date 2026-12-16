@@ -107,11 +107,13 @@ export class FreedcampOAuthClient {
             // Non-JSON body — handled below as a malformed response.
         }
         if (!res.ok) {
-            // 400/401 mean Freedcamp refused the code/refresh token; anything
-            // else (429, 403 from a proxy, 5xx) is treated as a temporary failure.
+            // 400/401, or an invalid_grant body on any status, mean Freedcamp
+            // refused the code/refresh token; anything else (429, 403 from a
+            // proxy, 5xx) is treated as a temporary failure.
+            const errorCode = body?.error ?? body?.data?.error;
             throw new FreedcampOAuthError(
                 `Freedcamp token endpoint returned HTTP ${res.status} for ${form.grant_type}`,
-                { status: res.status, rejected: res.status === 400 || res.status === 401 }
+                { status: res.status, rejected: res.status === 400 || res.status === 401 || errorCode === "invalid_grant" }
             );
         }
         const data = body?.data && typeof body.data === "object" ? body.data : body;

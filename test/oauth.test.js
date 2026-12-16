@@ -138,6 +138,16 @@ test("the confirmation page cannot be skipped without its cookie", async () => {
     const wrong = await render(p, client, { method: "POST", body: { confirm: "x".repeat(43) }, cookie: cookieHeader(page) });
     assert.equal(wrong.location, undefined);
 
+    // A token made for one application does not confirm another, even with the cookie.
+    const other = register(p, "https://other.example.net/callback", "Other");
+    const reused = await render(p, other, { method: "POST", body: { confirm }, cookie: cookieHeader(page) });
+    assert.equal(reused.location, undefined);
+
+    // A cookie value someone else chose does not make its own value a valid token.
+    const planted = "p".repeat(43);
+    const tossed = await render(p, client, { method: "POST", body: { confirm: planted }, cookie: `fc_mcp_confirm=${planted}` });
+    assert.equal(tossed.location, undefined);
+
     const ok = await render(p, client, { method: "POST", body: { confirm }, cookie: cookieHeader(page) });
     assert.equal(ok.statusCode, 302);
     assert.match(ok.location, /^https:\/\/freedcamp\.test\/oauth\/authorize\?/);
@@ -238,10 +248,16 @@ test("a denial without state is matched by the flow cookie; a code without state
     assert.equal(crossSite.statusCode, 400);
     assert.equal(p.pendingAuthCount(), 1);
 
+    // A look-alike host is not Freedcamp; a Freedcamp subdomain is.
+    const lookAlike = fakeRes({ cookie: cookieHeader(start), query: { error: "access_denied" }, referer: "https://evilfreedcamp.test/" });
+    await p.handleCallback(lookAlike.req, lookAlike);
+    assert.equal(lookAlike.statusCode, 400);
+    assert.equal(p.pendingAuthCount(), 1);
+
     const denied = fakeRes({
         cookie: cookieHeader(start),
         query: { error: "access_denied" },
-        referer: "https://freedcamp.test/oauth/authorize"
+        referer: "https://app.freedcamp.test/consent"
     });
     await p.handleCallback(denied.req, denied);
     const url = new URL(denied.location);
@@ -338,10 +354,10 @@ test("refresh failures: rejected grant is invalid_grant, outage is server_error"
 });
 
 test("token endpoint: only HTTP 400/401 mean a rejected grant; other failures are temporary", async () => {
-    const rejectedFor = async (status) => {
+    const rejectedFor = async (status, body = { error: "x" }) => {
         const upstream = new FreedcampOAuthClient({
             redirectUri: CALLBACK,
-            fetchImpl: async () => ({ ok: false, status, json: async () => ({ error: "x" }) })
+            fetchImpl: async () => ({ ok: false, status, json: async () => body })
         });
         const error = await upstream.refresh("fc-rt-1").then(
             () => assert.fail("refresh should fail"),
@@ -355,6 +371,9 @@ test("token endpoint: only HTTP 400/401 mean a rejected grant; other failures ar
     for (const status of [403, 408, 429, 500, 503]) {
         assert.equal(await rejectedFor(status), false, `HTTP ${status}`);
     }
+    // An explicit invalid_grant is a refusal whatever the status.
+    assert.equal(await rejectedFor(403, { error: "invalid_grant" }), true);
+    assert.equal(await rejectedFor(422, { data: { error: "invalid_grant" } }), true);
 });
 
 test("a full sign-in queue turns new sign-ins away and keeps the ones in progress", async () => {
