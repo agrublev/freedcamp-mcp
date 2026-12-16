@@ -38,10 +38,10 @@ export const GroupsProjectsOutputSchema = z.object({
 // takes a due date ("required" for milestones per api_docs/swagger.json).
 // Other apps need more (an event needs dates, a time entry needs minutes).
 const CREATE_BY_APP_ID = {
-    2: { method: "addTask", dueDate: "optional" },
-    3: { method: "addDiscussion", dueDate: "none" },
-    4: { method: "addMilestone", dueDate: "required" },
-    13: { method: "addIssue", dueDate: "optional" }
+    2: { method: "addTask", tool: "fc_add_task", dueDate: "optional" },
+    3: { method: "addDiscussion", tool: "fc_add_discussion", dueDate: "none" },
+    4: { method: "addMilestone", tool: "fc_add_milestone", dueDate: "required" },
+    13: { method: "addIssue", tool: "fc_add_issue", dueDate: "optional" }
 };
 export const ADD_ITEM_APP_NAMES = Object.keys(CREATE_BY_APP_ID).map((id) => id_to_name[id].name);
 
@@ -125,7 +125,8 @@ export async function addItemByNames({ fc, session, title, project_name, app_nam
     if (matches.length > 1) {
         throw new Error(
             `Ambiguous project name: ${matches.length} projects are named "${project_name}". ` +
-                "Get the right project ID from fc_get_groups_projects and call fc_add_task."
+                "Use fc_get_groups_projects to find the matches. Ask the user which project " +
+                `they mean if unclear, then call ${create.tool} with the selected project ID.`
         );
     }
     const [project] = matches;

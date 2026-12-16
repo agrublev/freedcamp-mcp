@@ -132,6 +132,30 @@ test("name-only task creation stops for duplicate project names", async (t) => {
     assert.doesNotMatch(r.content[0].text, /Confirm the group/);
 });
 
+test("ambiguous projects preserve the requested app in recovery guidance", async (t) => {
+    const { raw } = await connect(t, {
+        ensureSession: async () => ({
+            projects: ["77", "88"].map((id) => ({ id, project_name: "Website" }))
+        })
+    });
+    for (const [app_name, tool] of [
+        ["Tasks", "fc_add_task"],
+        ["Discussions", "fc_add_discussion"],
+        ["Milestones", "fc_add_milestone"],
+        ["Issue Tracker", "fc_add_issue"]
+    ]) {
+        const r = await raw("fc_add_item_by_names", {
+            project_name: "Website",
+            app_name,
+            title: "Test",
+            ...(app_name === "Milestones" ? { due_date: "2027-01-15" } : {})
+        });
+        assert.equal(r.isError, true);
+        assert.match(r.content[0].text, /fc_get_groups_projects/);
+        assert.deepEqual(r.content[0].text.match(/fc_add_\w+/g), [tool], app_name);
+    }
+});
+
 test("instructions: hosted gets the short safety text, stdio keeps the reuse guidance", async (t) => {
     const instructionsFor = async (opts) => {
         const server = buildServer({}, opts);
