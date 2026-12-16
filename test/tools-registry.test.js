@@ -138,6 +138,76 @@ describe("aliasing", () => {
         assert.deepEqual(req.body, { title: "Named", project_id: "77" });
     });
 
+    test("fc_add_item_by_names creates discussions and issues too", async () => {
+        const routes = { Discussions: "/discussions", "Issue Tracker": "/issues" };
+        for (const [app_name, path] of Object.entries(routes)) {
+            api.reset();
+            await mcp.call("fc_add_item_by_names", { project_name: "Website", app_name, title: "Named" });
+            const posts = api.requests.filter((r) => r.method === "POST");
+            assert.deepEqual(posts.map((r) => r.path), [path], app_name);
+            assert.deepEqual(posts[0].body, { title: "Named", project_id: "77" }, app_name);
+        }
+    });
+
+    test("fc_add_item_by_names: due_date is needed for milestones and sent where an app takes one", async () => {
+        const add = (app_name, due_date) =>
+            mcp.callRaw("fc_add_item_by_names", {
+                project_name: "Website",
+                app_name,
+                title: "Named",
+                ...(due_date ? { due_date } : {})
+            });
+        const routes = { Milestones: "/milestones", Tasks: "/tasks", "Issue Tracker": "/issues" };
+        for (const [app_name, path] of Object.entries(routes)) {
+            api.reset();
+            assert.ok(!(await add(app_name, "2027-01-15")).isError, app_name);
+            const posts = api.requests.filter((r) => r.method === "POST");
+            assert.deepEqual(posts.map((r) => r.path), [path], app_name);
+            assert.deepEqual(
+                posts[0].body,
+                { title: "Named", project_id: "77", due_date: "2027-01-15" },
+                app_name
+            );
+        }
+
+        api.reset();
+        const missing = await add("Milestones");
+        assert.equal(missing.isError, true);
+        assert.match(missing.content[0].text, /Milestones need a due_date/);
+        const extra = await add("Discussions", "2027-01-15");
+        assert.equal(extra.isError, true);
+        assert.match(extra.content[0].text, /Discussions do not take a due_date/);
+        assert.equal(api.requests.length, 0);
+    });
+
+    test("fc_add_item_by_names matches the app name whatever its case", async () => {
+        api.reset();
+        await mcp.call("fc_add_item_by_names", {
+            project_name: "Website",
+            app_name: "issue tracker",
+            title: "Named"
+        });
+        assert.equal(api.requestsFor("POST", "/issues").length, 1);
+    });
+
+    test("fc_add_item_by_names with an unknown app name → clean error, not a task", async () => {
+        api.reset();
+        for (const app_name of ["Issues", "Taks", ""]) {
+            const result = await mcp.callRaw("fc_add_item_by_names", {
+                project_name: "Website",
+                app_name,
+                title: "X"
+            });
+            assert.equal(result.isError, true, app_name);
+            assert.match(
+                result.content[0].text,
+                /Use one of: Tasks, Discussions, Milestones, Issue Tracker/,
+                app_name
+            );
+        }
+        assert.equal(api.requests.length, 0);
+    });
+
     test("fc_add_item_by_names with an unknown project → clean error, no request", async () => {
         api.reset();
         const result = await mcp.callRaw("fc_add_item_by_names", {
@@ -159,6 +229,7 @@ describe("aliasing", () => {
         });
         assert.equal(result.isError, true);
         assert.match(result.content[0].text, /does not yet support the "Wikis" app/);
+        assert.match(result.content[0].text, /Use one of: Tasks, Discussions, Milestones, Issue Tracker/);
         assert.equal(api.requests.length, 0);
     });
 

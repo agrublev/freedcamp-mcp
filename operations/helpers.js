@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Opt } from "./schemas.js";
 import { id_to_name, name_to_app_id, statuses } from "./constants.js";
 
 // ── High-level, human-readable-name convenience tools ──────────────────────
@@ -32,12 +33,26 @@ export const GroupsProjectsOutputSchema = z.object({
     )
 });
 
+// Apps where an item can be created from a title and, at most, a due date:
+// app ID → the FreedcampHandler method that creates it, and whether the app
+// takes a due date ("required" for milestones per api_docs/swagger.json).
+// Other apps need more (an event needs dates, a time entry needs minutes).
+const CREATE_BY_APP_ID = {
+    2: { method: "addTask", dueDate: "optional" },
+    3: { method: "addDiscussion", dueDate: "none" },
+    4: { method: "addMilestone", dueDate: "required" },
+    13: { method: "addIssue", dueDate: "optional" }
+};
+export const ADD_ITEM_APP_NAMES = Object.keys(CREATE_BY_APP_ID).map((id) => id_to_name[id].name);
+
 export const AddItemByNamesSchema = z.object({
     project_name: z.string().describe("A project name inside a project group."),
-    app_name: z
-        .string()
-        .describe(`An app name from ${JSON.stringify(Object.values(id_to_name).map((a) => a.name))}.`),
-    title: z.string().describe("The title of the item to add.")
+    app_name: z.string().describe(`One of ${JSON.stringify(ADD_ITEM_APP_NAMES)}.`),
+    title: z.string().describe("The title of the item to add."),
+    due_date: Opt(z.string()).describe(
+        "Due date, e.g. 'YYYY-MM-DD'. Required for Milestones, optional for Tasks and " +
+            "Issue Tracker, not accepted for Discussions."
+    )
 });
 
 export const AddCommentByNamesSchema = z.object({
@@ -84,10 +99,28 @@ export function getGroupsAndProjects(session) {
 
 /**
  * Adds an item to an app inside a project, resolving both by human-readable
- * name instead of numeric ID. Currently supports Tasks (app_id 2); other
- * apps resolve their app ID but are not yet wired to a create call here.
+ * name instead of numeric ID. Supports the apps in ADD_ITEM_APP_NAMES. The app
+ * name must match (any case): an unknown name is an error, never a task.
+ * @param {{ fc: object, session: object, title: string, project_name: string,
+ *   app_name: string, due_date?: string | null }} input
+ * @returns {Promise<unknown>} the create call's API response
  */
-export async function addItemByNames({ fc, session, title, project_name, app_name }) {
+export async function addItemByNames({ fc, session, title, project_name, app_name, due_date }) {
+    const wanted = String(app_name ?? "").trim().toLowerCase();
+    const app = Object.values(id_to_name).find((a) => a.name.toLowerCase() === wanted);
+    const create = app && CREATE_BY_APP_ID[app.id];
+    if (!create) {
+        const problem = app
+            ? `fc_add_item_by_names does not yet support the "${app.name}" app`
+            : `Unknown app "${app_name}"`;
+        throw new Error(`${problem}. Use one of: ${ADD_ITEM_APP_NAMES.join(", ")}.`);
+    }
+    if (create.dueDate === "required" && !due_date) {
+        throw new Error(`${app.name} need a due_date, e.g. 'YYYY-MM-DD'.`);
+    }
+    if (create.dueDate === "none" && due_date) {
+        throw new Error(`${app.name} do not take a due_date. Leave it out.`);
+    }
     const matches = (session?.projects || []).filter((p) => p.project_name === project_name);
     if (matches.length > 1) {
         throw new Error(
@@ -99,11 +132,11 @@ export async function addItemByNames({ fc, session, title, project_name, app_nam
     if (!project) {
         throw new Error(`No project found named "${project_name}"`);
     }
-    const appId = name_to_app_id(app_name);
-    if (Number(appId) === 2) {
-        return fc.addTask({ title, project_id: project.id });
-    }
-    throw new Error(`fc_add_item_by_names does not yet support the "${app_name}" app`);
+    return fc[create.method]({
+        title,
+        project_id: project.id,
+        ...(due_date ? { due_date } : {})
+    });
 }
 
 /** Adds a comment to an item, resolving the app by human-readable name. */

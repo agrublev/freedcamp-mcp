@@ -280,16 +280,19 @@ export const accountTools = [
     {
         name: "fc_add_item_by_names",
         description:
-            "Create a task by project name. Only the Tasks app is supported. " +
-            "Only sets the title; use fc_add_task for full details.",
+            "Create a task, discussion, milestone or issue by project name and app name " +
+            "(Tasks, Discussions, Milestones, Issue Tracker). Sets the title and, where " +
+            "given, due_date (required for Milestones); use fc_add_task, fc_add_discussion, " +
+            "fc_add_milestone or fc_add_issue for full details.",
         schema: helpers.AddItemByNamesSchema,
-        handler: async (fc, { project_name, app_name, title }) =>
+        handler: async (fc, { project_name, app_name, title, due_date }) =>
             helpers.addItemByNames({
                 fc,
                 session: await fc.ensureSession(),
                 title,
                 project_name,
-                app_name
+                app_name,
+                due_date
             })
     },
     {

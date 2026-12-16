@@ -1201,6 +1201,32 @@ export const COVERAGE = [
         body: { title: "By name", project_id: "77" }
     },
     {
+        tool: "fc_add_item_by_names",
+        args: { project_name: "Website", app_name: "Discussions", title: "By name" },
+        method: "POST",
+        path: "/discussions",
+        body: { title: "By name", project_id: "77" }
+    },
+    {
+        tool: "fc_add_item_by_names",
+        args: {
+            project_name: "Website",
+            app_name: "Milestones",
+            title: "By name",
+            due_date: "2027-01-15"
+        },
+        method: "POST",
+        path: "/milestones",
+        body: { title: "By name", project_id: "77", due_date: "2027-01-15" }
+    },
+    {
+        tool: "fc_add_item_by_names",
+        args: { project_name: "Website", app_name: "Issue Tracker", title: "By name" },
+        method: "POST",
+        path: "/issues",
+        body: { title: "By name", project_id: "77" }
+    },
+    {
         tool: "fc_add_comment_by_names",
         args: { item_id: "42", app_name: "Issue Tracker", description: "<p>bug</p>" },
         method: "POST",
