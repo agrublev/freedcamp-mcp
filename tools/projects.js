@@ -82,6 +82,7 @@ export const projectTools = [
         name: "fc_add_wiki",
         description:
             "Create a wiki page (HTML description) in a project, optionally in a list and private. " +
+            "Setting f_public to 1 publishes it without login. " +
             PROJECT_HINT,
         schema: wikis.AddWikiSchema,
         handler: (fc, a) => fc.addWiki(a)
@@ -89,8 +90,9 @@ export const projectTools = [
     {
         name: "fc_edit_wiki",
         description:
-            "Edit a wiki page. Pass f_new_version: true to keep the old text as a previous version " +
-            "instead of overwriting it.",
+            "Edit a wiki page. Setting f_public to 1 publishes it without login. Pass " +
+            "f_new_version: true to keep the old text as a previous version instead of " +
+            "overwriting it.",
         schema: wikis.EditWikiSchema,
         handler: (fc, a) => fc.editWiki(a)
     },
@@ -102,7 +104,9 @@ export const projectTools = [
     },
     {
         name: "fc_add_wiki_version",
-        description: "Save new content for a wiki page as a new version, keeping history.",
+        description:
+            "Save new content for a wiki page as a new version, keeping history. Public pages " +
+            "show the new version.",
         schema: wikis.AddWikiVersionSchema,
         handler: (fc, a) => fc.addWikiVersion(a)
     },
@@ -132,6 +136,7 @@ export const projectTools = [
         name: "fc_add_project",
         description:
             "Create a project in a group (group_id or group_name) with chosen apps (app_ids). " +
+            "The optional changed_users field can invite people by email. " +
             GROUP_HINT,
         schema: projects.AddProjectSchema,
         handler: (fc, a) => fc.addProject(a)

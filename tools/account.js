@@ -280,7 +280,7 @@ export const accountTools = [
     {
         name: "fc_add_item_by_names",
         description:
-            "Add an item (e.g. a task) by naming the project and app instead of using IDs. " +
+            "Create a task by project name. Only the Tasks app is supported. " +
             "Only sets the title; use fc_add_task for full details.",
         schema: helpers.AddItemByNamesSchema,
         handler: (fc, { project_name, app_name, title }) =>

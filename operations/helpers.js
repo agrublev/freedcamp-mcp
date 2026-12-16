@@ -88,7 +88,14 @@ export function getGroupsAndProjects(session) {
  * apps resolve their app ID but are not yet wired to a create call here.
  */
 export async function addItemByNames({ fc, session, title, project_name, app_name }) {
-    const project = (session?.projects || []).find((p) => p.project_name === project_name);
+    const matches = (session?.projects || []).filter((p) => p.project_name === project_name);
+    if (matches.length > 1) {
+        throw new Error(
+            `Ambiguous project name: ${matches.length} projects are named "${project_name}". ` +
+                "Get the right project ID from fc_get_groups_projects and call fc_add_task."
+        );
+    }
+    const [project] = matches;
     if (!project) {
         throw new Error(`No project found named "${project_name}"`);
     }
