@@ -104,9 +104,10 @@ API key or secret is entered anywhere.
 1. The MCP client opens `/authorize` on this server (OAuth 2.1 with PKCE and
    dynamic client registration, as before).
 2. The server redirects the browser to
-   `https://freedcamp.com/oauth/authorize` (`client_id=fc_mcp`, `scope=API`).
-   A redirect destination that is not a known MCP client or a local app gets a
-   confirmation page first.
+   `https://freedcamp.com/oauth/authorize` (`client_id=fc_mcp`, `scope=API`),
+   after a confirmation page that names the application. A redirect
+   destination that is not a known MCP client or a local app also gets a
+   warning there.
 3. Freedcamp sends the user back to the **callback URL** with a code. The
    server exchanges it at `https://freedcamp.com/oauth/token` for a Freedcamp
    access token and refresh token.

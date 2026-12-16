@@ -10,6 +10,7 @@ function stubUpstream(overrides = {}) {
     return {
         calls,
         redirectUri: CALLBACK,
+        baseUrl: "https://freedcamp.test/oauth",
         authorizeUrl: ({ state, name }) =>
             `https://freedcamp.test/oauth/authorize?${new URLSearchParams({
                 client_id: "fc_mcp",
@@ -34,9 +35,9 @@ function newProvider(opts = {}) {
     return new FreedcampOAuthProvider({ tokenSecret: "t", upstream: stubUpstream(), ...opts });
 }
 
-function fakeRes({ method = "GET", body = {}, cookie, query = {} } = {}) {
+function fakeRes({ method = "GET", body = {}, cookie, query = {}, referer } = {}) {
     const res = {
-        req: { method, body, query, headers: cookie ? { cookie } : {} },
+        req: { method, body, query, headers: { ...(cookie ? { cookie } : {}), ...(referer ? { referer } : {}) } },
         headers: {},
         cookies: [],
         statusCode: 200,
@@ -64,9 +65,16 @@ async function render(provider, client, reqOpts) {
     return res;
 }
 
+/** /authorize through the confirmation step; returns the redirect to Freedcamp. */
+async function begin(provider, client) {
+    const page = await render(provider, client);
+    const confirm = /name="confirm" value="([^"]+)"/.exec(page.body)[1];
+    return render(provider, client, { method: "POST", body: { confirm }, cookie: cookieHeader(page) });
+}
+
 /** Runs /authorize and the Freedcamp callback; returns the redirect back to the client. */
 async function signIn(provider, client, query = { code: "fc-code" }) {
-    const start = await render(provider, client);
+    const start = await begin(provider, client);
     const state = new URL(start.location).searchParams.get("state");
     const res = fakeRes({ cookie: cookieHeader(start), query: { state, ...query } });
     await provider.handleCallback(res.req, res);
@@ -79,10 +87,14 @@ async function tokensFor(provider, client) {
     return provider.exchangeAuthorizationCode(client, code, undefined, client.redirect_uris[0]);
 }
 
-test("known clients and loopback redirects go straight to Freedcamp's consent screen", async () => {
+test("known clients and loopback redirects confirm once, without the warning, then go to Freedcamp", async () => {
     const p = newProvider();
     for (const uri of ["https://claude.ai/api/mcp/auth_callback", "http://localhost:33418/callback", "cursor://anysphere/cb"]) {
-        const res = await render(p, register(p, uri, "Client"));
+        const page = await render(p, register(p, uri, "Client"));
+        assert.equal(page.location, undefined, uri);
+        assert.match(page.body, /Continue to Freedcamp/);
+        assert.doesNotMatch(page.body, /unverified application/, uri);
+        const res = await begin(p, register(p, uri, "Client"));
         assert.equal(res.statusCode, 302, uri);
         const url = new URL(res.location);
         assert.equal(url.origin + url.pathname, "https://freedcamp.test/oauth/authorize");
@@ -132,7 +144,7 @@ test("the confirmation page cannot be skipped without its cookie", async () => {
 
 test("secure deployments mark cookies Secure", async () => {
     const p = newProvider({ secureCookies: true });
-    const res = await render(p, register(p, "http://localhost:1/cb", "C"));
+    const res = await begin(p, register(p, "http://localhost:1/cb", "C"));
     assert.match(res.cookies[0], /; Secure$/);
 });
 
@@ -194,7 +206,7 @@ test("callback rejects unknown, replayed, expired and foreign-browser states wit
     assert.equal(unknown.location, undefined);
 
     // Someone else's browser: right state, but no flow cookie.
-    const start = await render(p, client);
+    const start = await begin(p, client);
     const state = new URL(start.location).searchParams.get("state");
     const foreign = fakeRes({ query: { state, code: "c" } });
     await p.handleCallback(foreign.req, foreign);
@@ -205,7 +217,7 @@ test("callback rejects unknown, replayed, expired and foreign-browser states wit
     await p.handleCallback(replay.req, replay);
     assert.equal(replay.statusCode, 400);
 
-    const late = await render(p, client);
+    const late = await begin(p, client);
     const lateState = new URL(late.location).searchParams.get("state");
     p._pendingAuths.get(lateState).expiresAt = Date.now() - 1;
     const expired = fakeRes({ cookie: cookieHeader(late), query: { state: lateState, code: "c" } });
@@ -218,20 +230,30 @@ test("a denial without state is matched by the flow cookie; a code without state
     const p = newProvider();
     const client = register(p, "http://localhost:33418/callback", "Client");
 
-    const start = await render(p, client);
-    const denied = fakeRes({ cookie: cookieHeader(start), query: { error: "access_denied" } });
+    const start = await begin(p, client);
+    // Sent here by another site: the sign-in is left alone.
+    const crossSite = fakeRes({ cookie: cookieHeader(start), query: { error: "access_denied" }, referer: "https://evil.example/" });
+    await p.handleCallback(crossSite.req, crossSite);
+    assert.equal(crossSite.statusCode, 400);
+    assert.equal(p.pendingAuthCount(), 1);
+
+    const denied = fakeRes({
+        cookie: cookieHeader(start),
+        query: { error: "access_denied" },
+        referer: "https://freedcamp.test/oauth/authorize"
+    });
     await p.handleCallback(denied.req, denied);
     const url = new URL(denied.location);
     assert.equal(url.searchParams.get("error"), "access_denied");
     assert.equal(url.searchParams.get("state"), "s");
 
     // No cookie: nothing to match, so no redirect.
-    await render(p, client);
+    await begin(p, client);
     const anonymous = fakeRes({ query: { error: "access_denied" } });
     await p.handleCallback(anonymous.req, anonymous);
     assert.equal(anonymous.statusCode, 400);
 
-    const again = await render(p, client);
+    const again = await begin(p, client);
     const injected = fakeRes({ cookie: cookieHeader(again), query: { code: "attacker-code" } });
     await p.handleCallback(injected.req, injected);
     assert.equal(injected.statusCode, 400);
@@ -381,7 +403,7 @@ test("unknown client ids are adopted as public clients at /authorize", async () 
     // Freedcamp's consent screen gets a neutral name, not the placeholder.
     const withUpstream = newProvider();
     const adopted = withUpstream.adoptClient(stale, "http://localhost:57484/callback");
-    const res = await render(withUpstream, adopted);
+    const res = await begin(withUpstream, adopted);
     assert.equal(new URL(res.location).searchParams.get("name"), "Freedcamp MCP");
 });
 

@@ -84,7 +84,9 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
     app.all("/authorize", express.urlencoded({ extended: false }), async (req, res, next) => {
         const params = req.method === "POST" ? { ...req.query, ...req.body } : req.query;
         const { client_id: clientId, redirect_uri: redirectUri } = params;
-        if (typeof clientId === "string" && !(await provider.clientsStore.getClient(clientId))) {
+        // A client re-adopted at /token has no redirect URIs yet.
+        const known = typeof clientId === "string" && (await provider.clientsStore.getClient(clientId));
+        if (typeof clientId === "string" && (!known || !known.redirect_uris?.length)) {
             if (provider.adoptClient(clientId, redirectUri)) {
                 console.error(`[oauth] adopted unknown client_id ${clientId.slice(0, 24)}… for ${redirectUri}`);
             }
@@ -224,24 +226,38 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
 
     // Points the handler at the Freedcamp access token carried by this
     // request's bearer token. After a refresh the client sends a newer token
-    // on the same session; an older token never replaces a newer one.
+    // on the same session; an older token never replaces a newer one, unless
+    // Freedcamp rejected the one in use. Returns true when the token changed.
     const applyAccessToken = (fc, auth) => {
         const accessToken = auth.extra?.accessToken;
-        if (!accessToken || fc.accessToken === accessToken) return;
-        if (fc.accessToken && (auth.expiresAt || 0) < (fc.accessTokenExpiresAt || 0)) return;
+        if (!accessToken || fc.accessToken === accessToken) return false;
+        if (
+            fc.accessToken &&
+            !provider.isUpstreamTokenDead(fc.accessToken) &&
+            (auth.expiresAt || 0) < (fc.accessTokenExpiresAt || 0)
+        ) {
+            return false;
+        }
         fc.accessToken = accessToken;
         fc.accessTokenExpiresAt = auth.expiresAt;
         fc.onAccessTokenRejected = (rejected) => provider.markUpstreamTokenDead(rejected);
+        return true;
+    };
+
+    // Loads the session data that name-based tools read; shared by concurrent
+    // requests for the same sign-in. A failed load is not kept, so it is tried
+    // again on the next new session or token change.
+    const loadSession = async (fc) => {
+        if (!fc.ready) fc.ready = fc.initialize();
+        await fc.ready;
+        if (!fc.getSession()) fc.ready = null;
     };
 
     const getHandler = async (owner, auth) => {
         const fc = handlerForToken(owner);
         if (auth.extra?.accessToken) {
             applyAccessToken(fc, auth);
-            // Loads the session data that name-based tools read; shared by
-            // concurrent initialize requests for the same sign-in.
-            if (!fc.ready) fc.ready = fc.initialize();
-            await fc.ready;
+            await loadSession(fc);
         } else if (!fc.apiKey) {
             // Legacy bearer token that embeds an API key/secret.
             fc.apiKey = auth.extra?.apiKey;
@@ -312,7 +328,9 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
             }
 
             touch(session);
-            applyAccessToken(session.fc, req.auth);
+            if (applyAccessToken(session.fc, req.auth) && !session.fc.getSession()) {
+                await loadSession(session.fc);
+            }
             await session.transport.handleRequest(req, res, req.body);
         } catch (error) {
             // Message only: a full axios error carries the Authorization header.

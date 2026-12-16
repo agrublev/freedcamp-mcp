@@ -71,7 +71,7 @@ function page(title, body) {
  * @param {{ clientName: string, redirectUri: string, fields: Record<string, string> }} view
  *   fields are re-posted as hidden inputs (the original request + confirm token)
  */
-export function renderConfirmPage(res, { clientName, redirectUri, fields }) {
+export function renderConfirmPage(res, { clientName, redirectUri, fields, unverified = true }) {
     const destination = escapeHtml(describeRedirect(redirectUri));
     const hiddenInputs = Object.entries(fields)
         .map(([k, v]) => `<input type="hidden" name="${escapeHtml(k)}" value="${escapeHtml(v)}">`)
@@ -87,9 +87,13 @@ export function renderConfirmPage(res, { clientName, redirectUri, fields }) {
         <div><strong>${escapeHtml(clientName)}</strong> <em>(name provided by the application)</em> is requesting full access to your Freedcamp account.</div>
         <div style="margin-top:.4rem">After you sign in with Freedcamp, you will be sent to: <strong>${destination}</strong></div>
       </div>
-      <div class="warn"><strong>Warning: unverified application.</strong> Your access will be handed to
+      ${
+          unverified
+              ? `<div class="warn"><strong>Warning: unverified application.</strong> Your access will be handed to
          <strong>${destination}</strong>, which is not a known MCP client. Only continue if you started
-         this connection yourself from an app you trust.</div>
+         this connection yourself from an app you trust.</div>`
+              : `<p>Only continue if you started this connection yourself.</p>`
+      }
       ${hiddenInputs}
       <button type="submit">Continue to Freedcamp</button>
     </form>`

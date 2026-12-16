@@ -25,7 +25,8 @@ import {
     InvalidGrantError,
     InvalidRequestError,
     InvalidTokenError,
-    ServerError
+    ServerError,
+    TemporarilyUnavailableError
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { renderConfirmPage, renderErrorPage } from "./common/oauth-pages.js";
 
@@ -40,6 +41,9 @@ const PENDING_AUTH_TTL_MS = 10 * 60 * 1000;
 // Upper bounds on in-memory maps that unauthenticated requests can grow.
 const MAX_PENDING_AUTHS = 5000;
 const MAX_DEAD_TOKENS = 5000;
+// A rejected-token mark is dropped after this long; a token that is really
+// dead is simply marked again on its next 401.
+const DEAD_TOKEN_TTL_MS = 10 * 60 * 1000;
 // A retried refresh request (lost response, concurrent tabs) gets the same
 // answer for this long, because Freedcamp may rotate the refresh token.
 const REFRESH_REPLAY_MS = 60 * 1000;
@@ -337,7 +341,9 @@ export class FreedcampOAuthProvider {
         if (!this._upstream) {
             throw new ServerError("Freedcamp sign-in is not configured");
         }
-        if (this._redirectKind(redirectUri) === "unknown" && !this._isConfirmed(res.req)) {
+        // Every client is confirmed here first: Freedcamp sees one static
+        // client (fc_mcp) and may not ask again for a repeat authorization.
+        if (!this._isConfirmed(res.req)) {
             return this._renderConfirm(client, params, res);
         }
         this._redirectToFreedcamp(client, params, res);
@@ -394,14 +400,20 @@ export class FreedcampOAuthProvider {
         if (scopes.length) fields.scope = scopes.join(" ");
         if (resource) fields.resource = resource.href;
         fields.confirm = confirm;
-        renderConfirmPage(res, { clientName: this._clientName(client), redirectUri, fields });
+        renderConfirmPage(res, {
+            clientName: this._clientName(client),
+            redirectUri,
+            fields,
+            unverified: this._redirectKind(redirectUri) === "unknown"
+        });
     }
 
     _redirectToFreedcamp(client, params, res) {
         const { state, redirectUri, codeChallenge, scopes = [], resource } = params;
         this.pruneExpiredCodes();
-        while (this._pendingAuths.size >= MAX_PENDING_AUTHS) {
-            this._pendingAuths.delete(this._pendingAuths.keys().next().value);
+        // Full: turn the new sign-in away rather than drop someone else's.
+        if (this._pendingAuths.size >= MAX_PENDING_AUTHS) {
+            throw new TemporarilyUnavailableError("Too many sign-ins in progress; try again shortly");
         }
         // The callback must come from the browser that started here: the
         // upstream state alone could be handed to someone else as a link.
@@ -449,7 +461,15 @@ export class FreedcampOAuthProvider {
         // A denial that arrives without state is matched by the browser's
         // flow cookie instead, so the client still gets its error redirect.
         // Never done for a code: that would let a code be injected.
-        if (!this._pendingAuths.has(stateKey) && typeof error === "string" && error && !code) {
+        // Only when the browser arrives from Freedcamp, so another site
+        // cannot cancel a sign-in by sending the user here.
+        if (
+            !this._pendingAuths.has(stateKey) &&
+            typeof error === "string" &&
+            error &&
+            !code &&
+            this._cameFromUpstream(req)
+        ) {
             stateKey = this._pendingStateForCookies(cookies);
         }
         const entry = this._pendingAuths.get(stateKey);
@@ -510,6 +530,15 @@ export class FreedcampOAuthProvider {
         target.searchParams.set("code", mcpCode);
         if (entry.state !== undefined) target.searchParams.set("state", entry.state);
         res.redirect(302, target.href);
+    }
+
+    /** True when the request's Referer is Freedcamp's OAuth origin. */
+    _cameFromUpstream(req) {
+        try {
+            return new URL(req.headers?.referer).origin === new URL(this._upstream.baseUrl).origin;
+        } catch {
+            return false;
+        }
     }
 
     /** State of the one pending sign-in this browser's flow cookies belong to, if exactly one. */
@@ -626,6 +655,8 @@ export class FreedcampOAuthProvider {
             }
             throw new ServerError("Freedcamp is temporarily unavailable; try again");
         }
+        // A fresh answer from Freedcamp outranks an earlier rejection.
+        this._deadUpstreamTokens.delete(sha256(tokens.accessToken));
         return this._issueTokens({
             grantId: payload.gid,
             clientId: payload.clientId,
@@ -653,6 +684,18 @@ export class FreedcampOAuthProvider {
         }
     }
 
+    /** True while a Freedcamp access token is marked as rejected. */
+    isUpstreamTokenDead(fcAccessToken) {
+        const key = sha256(fcAccessToken);
+        const markedAt = this._deadUpstreamTokens.get(key);
+        if (markedAt === undefined) return false;
+        if (Date.now() - markedAt > DEAD_TOKEN_TTL_MS) {
+            this._deadUpstreamTokens.delete(key);
+            return false;
+        }
+        return true;
+    }
+
     // ── Token verification (used by the bearer-auth middleware) ────────────
 
     async verifyAccessToken(token) {
@@ -672,7 +715,7 @@ export class FreedcampOAuthProvider {
         if (payload.exp && payload.exp * 1000 < Date.now()) {
             throw new InvalidTokenError("Access token expired");
         }
-        if (isOAuth && this._deadUpstreamTokens.has(sha256(payload.fcAccess))) {
+        if (isOAuth && this.isUpstreamTokenDead(payload.fcAccess)) {
             throw new InvalidTokenError("Freedcamp access expired or was revoked");
         }
         return {

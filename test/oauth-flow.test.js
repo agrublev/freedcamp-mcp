@@ -99,7 +99,22 @@ async function startAuthorize(client) {
         code_challenge_method: "S256",
         state: "client-state"
     }).toString();
-    const res = await fetch(url, { redirect: "manual" });
+    // Confirmation page first, then the form post that carries its cookie.
+    const page = await fetch(url, { redirect: "manual" });
+    assert.equal(page.status, 200);
+    const fields = [...(await page.text()).matchAll(/name="([^"]+)" value="([^"]*)"/g)].map((m) => [
+        m[1],
+        m[2].replaceAll("&amp;", "&")
+    ]);
+    const res = await fetch(url, {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            cookie: page.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ")
+        },
+        body: new URLSearchParams(fields).toString()
+    });
     assert.equal(res.status, 302);
     return {
         consentUrl: new URL(res.headers.get("location")),
