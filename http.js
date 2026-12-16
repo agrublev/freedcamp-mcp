@@ -311,7 +311,7 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
                         if (forgetSession(sid, owner)) counters.closedByClient++;
                     }
                 });
-                const server = buildServer(fc);
+                const server = buildServer(fc, { hosted: true });
                 await server.connect(transport);
                 await transport.handleRequest(req, res, req.body);
                 return;
