@@ -150,7 +150,7 @@ users reach, and Freedcamp must accept that callback for `fc_mcp`.
 | `OAUTH_ALLOWED_REDIRECT_HOSTS` | — | Optional comma-separated allowlist of web hosts MCP clients may redirect to. Loopback and custom-scheme redirects are always allowed |
 | `FREEDCAMP_OAUTH_URL` | `https://freedcamp.com/oauth` | Base URL of Freedcamp's OAuth endpoints (`/authorize`, `/token`). Only change it for testing |
 | `FREEDCAMP_API_KEY` / `FREEDCAMP_API_SECRET` | — | Only required in `stdio` mode; ignored in `http` mode (each user signs in with Freedcamp) |
-| `FREEDCAMP_ENABLE_ACCOUNT_TOOLS` | off | Set to `1` to expose account-admin tools (marked † below). Applies to both modes |
+| `FREEDCAMP_ENABLE_ACCOUNT_TOOLS` | off | Set to `1` to expose account-admin tools (marked † below). `stdio` mode only: in `http` mode they are always hidden |
 | `FREEDCAMP_MCP_CHARACTER_LIMIT` | `25000` | Max characters of JSON in a tool's text result; longer results are cut with a note (structured content stays complete) |
 
 > **Note:** Freedcamp's OAuth has no PKCE, client secret, or dynamic client
@@ -300,7 +300,7 @@ All tools are prefixed with `fc_`.
 
 ### Users & Account
 
-† Hidden unless `FREEDCAMP_ENABLE_ACCOUNT_TOOLS=1`.
+† Hidden unless `FREEDCAMP_ENABLE_ACCOUNT_TOOLS=1` (`stdio` mode only; always hidden in `http` mode).
 
 | Tool | Description |
 |------|-------------|
