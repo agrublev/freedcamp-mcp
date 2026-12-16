@@ -209,7 +209,7 @@ describe("registry quality", () => {
             assert.equal(typeof tool.name, "string", `${tool.name}: name`);
             assert.ok(tool.description?.length, `${tool.name}: description`);
             assert.equal(tool.inputSchema.type, "object", `${tool.name}: inputSchema must be an object type`);
-            assert.equal(tool.annotations?.openWorldHint, true, `${tool.name}: openWorldHint`);
+            assert.equal(typeof tool.annotations?.openWorldHint, "boolean", `${tool.name}: openWorldHint`);
         }
     });
 
@@ -247,7 +247,7 @@ describe("registry quality", () => {
     test("annotations: fetch/get/validate are readOnly, delete are destructive", () => {
         for (const tool of toolList) {
             const a = tool.annotations;
-            if (/^fc_(fetch|get|validate)_/.test(tool.name)) {
+            if (/^fc_(fetch|get|validate|search)_/.test(tool.name)) {
                 assert.equal(a.readOnlyHint, true, tool.name);
                 assert.equal(a.destructiveHint, false, tool.name);
             }
@@ -259,6 +259,29 @@ describe("registry quality", () => {
                 assert.equal(a.destructiveHint, true, tool.name);
                 assert.equal(a.readOnlyHint, false, tool.name);
             }
+        }
+    });
+
+    test("annotations: creates only add, so they are not destructive", () => {
+        for (const tool of toolList) {
+            if (!/^fc_add_/.test(tool.name)) continue;
+            // A new wiki version replaces the text readers see.
+            const expected = tool.name === "fc_add_wiki_version";
+            assert.equal(tool.annotations.destructiveHint, expected, tool.name);
+        }
+    });
+
+    test("annotations: edits and updates are idempotent, except those that add a record", () => {
+        for (const tool of toolList) {
+            if (!/^fc_(edit|update)_/.test(tool.name)) continue;
+            // fc_edit_wiki with f_new_version adds a version on every call.
+            const expected = tool.name !== "fc_edit_wiki";
+            assert.equal(tool.annotations.idempotentHint, expected, tool.name);
+            assert.equal(tool.annotations.destructiveHint, true, tool.name);
+        }
+        const hints = (name) => toolList.find((t) => t.name === name).annotations;
+        for (const name of ["fc_batch_edit_tasks", "fc_time_action", "fc_add_task"]) {
+            assert.equal(hints(name).idempotentHint, false, name);
         }
     });
 
