@@ -97,6 +97,26 @@ export async function startHttpServer({ buildServer, handlerForToken, dropHandle
     // Same idea at /token for refresh: an adopted client is forgotten on
     // restart, but its refresh token proves the client_id it was issued to.
     app.post("/token", express.urlencoded({ extended: false }), async (req, res, next) => {
+        // RFC 6749 §2.3.1: a client with a secret may send its credentials in an
+        // HTTP Basic header instead of the form (client_secret_basic, the RFC 7591
+        // default when a registration names no method). The SDK's token handler
+        // only reads the form, so copy them over; a form client_id wins.
+        const basic = /^Basic\s+(\S+)$/i.exec(req.headers.authorization || "");
+        if (basic && req.body && req.body.client_id === undefined) {
+            const pair = Buffer.from(basic[1], "base64").toString("utf8");
+            const colon = pair.indexOf(":");
+            if (colon > 0) {
+                const formDecode = (v) => {
+                    try {
+                        return decodeURIComponent(v.replace(/\+/g, " "));
+                    } catch {
+                        return v;
+                    }
+                };
+                req.body.client_id = formDecode(pair.slice(0, colon));
+                req.body.client_secret = formDecode(pair.slice(colon + 1));
+            }
+        }
         const { grant_type: grantType, client_id: clientId, refresh_token: refreshToken } = req.body || {};
         if (grantType === "refresh_token" && typeof clientId === "string") {
             provider.adoptClientForRefresh(clientId, refreshToken);

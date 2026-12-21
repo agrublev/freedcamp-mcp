@@ -395,6 +395,51 @@ test("once Freedcamp rejects the access token, the MCP token stops working (401)
     }
 });
 
+test("token exchange accepts a confidential client's credentials in an HTTP Basic header", async () => {
+    // Registered without token_endpoint_auth_method: the client gets a secret and,
+    // per RFC 7591, defaults to client_secret_basic.
+    const reg = await fetch(`${base}/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ redirect_uris: [CLIENT_REDIRECT], client_name: "Basic Client" })
+    });
+    assert.equal(reg.status, 201);
+    const confidential = await reg.json();
+    assert.ok(confidential.client_secret);
+
+    const authorizeAndCode = async () => {
+        const { consentUrl, cookie } = await startAuthorize(confidential);
+        const back = await callback({ code: "fc-code-1", state: consentUrl.searchParams.get("state") }, cookie);
+        assert.equal(back.status, 302);
+        return new URL(back.headers.get("location")).searchParams.get("code");
+    };
+    const basicToken = (secret, code) =>
+        fetch(`${base}/token`, {
+            method: "POST",
+            headers: {
+                "content-type": "application/x-www-form-urlencoded",
+                authorization: `Basic ${Buffer.from(
+                    `${encodeURIComponent(confidential.client_id)}:${encodeURIComponent(secret)}`
+                ).toString("base64")}`
+            },
+            body: new URLSearchParams({
+                grant_type: "authorization_code",
+                code,
+                code_verifier: verifier,
+                redirect_uri: CLIENT_REDIRECT
+            }).toString()
+        });
+
+    const wrong = await basicToken("not-the-secret", await authorizeAndCode());
+    assert.equal(wrong.status, 400);
+    assert.equal((await wrong.json()).error, "invalid_client");
+
+    const ok = await basicToken(confidential.client_secret, await authorizeAndCode());
+    assert.equal(ok.status, 200);
+    const issued = await ok.json();
+    assert.ok(issued.access_token && issued.refresh_token);
+});
+
 test("no Freedcamp code or token is ever logged", () => {
     const output = logged.join("\n");
     for (const secret of [...SECRETS, tokens.access_token, tokens.refresh_token]) {
